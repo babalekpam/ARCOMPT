@@ -141,9 +141,22 @@ async function readBoundedText(response: Response): Promise<string> {
 function sanitizeError(error: unknown, secret?: string): string {
   const message = error instanceof Error ? error.message : String(error);
   const escapedSecret = secret?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return message
+  return replaceControlChars(message
     .replace(/bearer\s+[^\s]+/gi, "Bearer [redacted]")
-    .replace(escapedSecret ? new RegExp(escapedSecret, "g") : /$^/g, "[redacted]")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(escapedSecret ? new RegExp(escapedSecret, "g") : /$^/g, "[redacted]"))
     .slice(0, MAX_ERROR_LENGTH);
+}
+
+/**
+ * Remplace chaque caractère de contrôle C0 (U+0000 à U+001F) et DEL (U+007F)
+ * par une espace, unité de code par unité de code : même résultat que
+ * `.replace(/[\u0000-\u001f\u007f]/g, " ")`, sans motif de contrôle dans une regex.
+ */
+function replaceControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    out += code <= 0x1f || code === 0x7f ? " " : value[i];
+  }
+  return out;
 }

@@ -1,4 +1,5 @@
 import { connect } from "node:net";
+import process from "node:process";
 
 const socket = connect({ host: "127.0.0.1", port: 3310 });
 socket.setTimeout(2_000);
