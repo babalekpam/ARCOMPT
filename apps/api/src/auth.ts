@@ -57,6 +57,22 @@ export interface AuthContext {
 
 export type Role = "OWNER" | "ACCOUNTANT" | "CASHIER" | "AUDITOR" | "REVIEWER";
 
+const ROLES: ReadonlySet<string> = new Set<Role>(["OWNER", "ACCOUNTANT", "CASHIER", "AUDITOR", "REVIEWER"]);
+
+/**
+ * Rôles du mode dev, lus dans l'en-tête X-Roles (liste séparée par des
+ * virgules). Seules les valeurs de Role sont retenues ; en-tête absent ou
+ * sans aucune valeur valide : ACCOUNTANT, le comportement historique.
+ * Le mode dev reste interdit en production (voir authMiddleware).
+ */
+export function devRoles(header: string | undefined): Role[] {
+  const roles = (header ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value): value is Role => ROLES.has(value));
+  return roles.length > 0 ? [...new Set(roles)] : ["ACCOUNTANT"];
+}
+
 /**
  * Valeurs `amr` (RFC 8176) acceptées comme preuve d'un second facteur, et seuil
  * `acr` équivalent. Liste volontairement courte et exportée : c'est le seul
@@ -275,7 +291,7 @@ export function authMiddleware(opts: AuthOptions): MiddlewareHandler {
     if (opts.mode === "dev") {
       const userId = c.req.header("x-user-id");
       if (!userId || !tenantHeader) return unauthorized(c, "X-User-Id et X-Tenant-Id requis en mode dev");
-      c.set("auth", { userId, tenantId: tenantHeader, roles: ["ACCOUNTANT"], ...(c.req.header("x-organization-id") ? { organizationId: c.req.header("x-organization-id")! } : {}) });
+      c.set("auth", { userId, tenantId: tenantHeader, roles: devRoles(c.req.header("x-roles")), ...(c.req.header("x-organization-id") ? { organizationId: c.req.header("x-organization-id")! } : {}) });
       return next();
     }
     const header = c.req.header("authorization") ?? "";

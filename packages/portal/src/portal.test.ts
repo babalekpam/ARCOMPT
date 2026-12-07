@@ -67,12 +67,20 @@ beforeAll(async () => {
   const owner = await orgs.createUser({ organizationId: firm.id, email: "owner@cabinet.test", displayName: "Dirigeant" });
   ownerId = owner.id;
   orgCtx = { organizationId: firm.id, userId: ownerId };
-  companyA = (await orgs.createCompany(firm.id, { name: "Alpha SARL", countryCode: "CI", fiscalYear: FY })).id;
+  // Un cabinet gère plusieurs dossiers : l'offre d'essai (1 dossier) refuse
+  // le second. L'abonnement CABINET est posé comme le fait seedFirmDemo,
+  // le temps de créer les deux dossiers.
+  await db`INSERT INTO organization_subscription (organization_id, plan_code) VALUES (${firm.id}, 'CABINET')
+    ON CONFLICT (organization_id) DO UPDATE SET plan_code = EXCLUDED.plan_code`;
+  companyA =(await orgs.createCompany(firm.id, { name: "Alpha SARL", countryCode: "CI", fiscalYear: FY })).id;
   companyB = (await orgs.createCompany(firm.id, { name: "Bêta SA", countryCode: "CI", fiscalYear: FY })).id;
   await orgs.setRole(orgCtx, { companyId: companyA, userId: ownerId, role: "OWNER" });
   await orgs.setRole(orgCtx, { companyId: companyB, userId: ownerId, role: "OWNER" });
   ctxA = { tenantId: companyA, organizationId: firm.id, userId: ownerId };
   ctxB = { tenantId: companyB, organizationId: firm.id, userId: ownerId };
+  // Les tests de facturation partent de l'essai, comme avant le plafond de
+  // dossiers : retour à TRIAL, les deux dossiers sont conservés.
+  await db`UPDATE organization_subscription SET plan_code = 'TRIAL' WHERE organization_id = ${firm.id}`;
 
   const [fy] = await withTenant(db, { tenantId: companyA }, (tx) => tx`SELECT id FROM fiscal_year WHERE tenant_id = ${companyA}`);
   fiscalYearA = fy!.id as string;
@@ -99,7 +107,8 @@ afterAll(async () => {
 
 run("organisation et dossiers", () => {
   it("provisions additional companies with reference data only, without changing existing records", async () => {
-    const organization = await orgs.createOrganization({ name: "Fresh Client Org", kind: "COMPANY" });
+    // Deux dossiers : une offre payante sans plafond de dossiers (l'essai en autorise 1).
+    const organization = await orgs.createOrganization({ name: "Fresh Client Org", kind: "COMPANY", plan: "PRO" });
     const first = await orgs.createCompany(organization.id, { name: "Fresh One", countryCode: "CI", fiscalYear: FY });
     const second = await orgs.createCompany(organization.id, { name: "Fresh Two", countryCode: "CI", fiscalYear: FY });
     for (const id of [first.id, second.id]) {
@@ -350,7 +359,7 @@ run("facturation, marque blanche, usage", () => {
     expect(trial).toMatchObject({ planCode: "TRIAL", activeDossiers: 2, total: "0.0000" });
     await db`UPDATE organization_subscription SET plan_code = 'CABINET' WHERE organization_id = ${firm.id}`;
     const cabinet = await portal.computeInvoiceForOrganization(orgCtx, THIS_MONTH);
-    expect(cabinet).toMatchObject({ planCode: "CABINET", currency: "XOF", activeDossiers: 2, unitPrice: "12000.0000", total: "24000.0000" });
+    expect(cabinet).toMatchObject({ planCode: "CABINET", currency: "XOF", activeDossiers: 2, unitPrice: "75000.0000", total: "75000.0000" }); // forfait Cabinet (0038)
     expect((await portal.computeInvoiceForOrganization(orgCtx, "2000-01")).activeDossiers).toBe(0);
     await expect(portal.computeInvoiceForOrganization(orgCtx, "2025-13")).rejects.toMatchObject({ code: "VALIDATION" });
   });
@@ -371,10 +380,10 @@ run("facturation, marque blanche, usage", () => {
     await db`UPDATE organization_subscription SET plan_code = 'TRIAL' WHERE organization_id = ${firm.id}`;
     await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 3, documents: 1 });
     const u = await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 3 });
-    expect(u).toMatchObject({ month: "2025-06", aiCalls: 6, documents: 1, whatsappMessages: 0, quotas: { aiCalls: 50 }, exceeded: { aiCalls: false } });
-    const over = await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 100 });
+    expect(u).toMatchObject({ month: "2025-06", aiCalls: 6, documents: 1, whatsappMessages: 0, quotas: { aiCalls: 500 }, exceeded: { aiCalls: false } }); // quota essai (0037)
+    const over = await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 500 });
     expect(over.exceeded.aiCalls).toBe(true);
-    expect((await portal.getUsage(ctxA, "2025-06")).aiCalls).toBe(106);
+    expect((await portal.getUsage(ctxA, "2025-06")).aiCalls).toBe(506);
     expect((await portal.getUsage(ctxB, "2025-06")).aiCalls).toBe(0);
     expect((await portal.getUsage(ctxA)).month).toBe("2025-06");
     await expect(portal.incrementUsage(ctxA, { aiCalls: -1 })).rejects.toMatchObject({ code: "VALIDATION" });
@@ -483,7 +492,7 @@ run("seedFirmDemo", () => {
     expect(members.filter((m) => m.role === "OWNER")).toHaveLength(3);
     expect(members.filter((m) => m.role === "REVIEWER")).toHaveLength(3);
     expect((await orgs.getOrganization(ctx)).mfaRequired).toBe(true);
-    expect((await portal.computeInvoiceForOrganization(ctx, THIS_MONTH)).total).toBe("36000.0000");
+    expect((await portal.computeInvoiceForOrganization(ctx, THIS_MONTH)).total).toBe("75000.0000"); // forfait Cabinet (0038), indépendant du nombre de dossiers
   });
 });
 

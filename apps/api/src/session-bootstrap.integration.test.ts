@@ -131,28 +131,53 @@ run("session bootstrap against PostgreSQL/RLS", () => {
     expect(Number(n)).toBe(0);
   });
 
-  it("rejects an email collision in another organization, including suspended users", async () => {
+  it("relinks a new Clerk login to the single active user with that verified email (0039), and still refuses a suspended one", async () => {
     const [org] = await db`INSERT INTO organization (name) VALUES ('Other collision organization') RETURNING id`;
+    const orgId = String(org!.id);
     const otherSub = "clerk_collision_existing";
     const otherEmail = "collision.existing@example.test";
-    await db`INSERT INTO app_user (organization_id, keycloak_sub, email, display_name)
-      VALUES (${String(org!.id)}, ${otherSub}, ${otherEmail}, 'Existing')`;
+    const [existing] = await db`INSERT INTO app_user (organization_id, keycloak_sub, email, display_name)
+      VALUES (${orgId}, ${otherSub}, ${otherEmail}, 'Existing') RETURNING id`;
+    const existingId = String(existing!.id);
     activeSub = "clerk_collision_new";
     activeEmail = otherEmail;
+
+    // Relink : la ligne existante est rattachée au nouveau sujet, aucun doublon.
     const memberships = await app.request("/v1/session/memberships", { headers: { authorization: "Bearer session" } });
     expect(memberships.status).toBe(200);
-    expect((await memberships.json() as { canBootstrap: boolean }).canBootstrap).toBe(false);
-    const rejected = await app.request("/v1/session/bootstrap", { method: "POST", headers, body: body({ name: "Must Not Exist" }) });
-    expect(rejected.status).toBe(409);
-    const [{ n }] = await db`SELECT count(*)::int AS n FROM organization WHERE name = 'Must Not Exist'` as unknown as [{ n: number }];
-    expect(Number(n)).toBe(0);
+    const listed = await memberships.json() as { companies: unknown[]; canBootstrap: boolean };
+    expect(listed.companies).toEqual([]);
+    expect(listed.canBootstrap).toBe(true);
+    const users = await db`SELECT id, keycloak_sub FROM app_user WHERE lower(email) = lower(${otherEmail})`;
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({ id: existingId, keycloak_sub: "clerk_collision_new" });
 
-    await db`UPDATE app_user SET suspended_at = now() WHERE keycloak_sub = ${otherSub}`;
+    // Régression : le premier dossier du compte rattaché est créé (plus de 500),
+    // dans l'organisation existante, pour l'utilisateur existant, sans nouvelle organisation.
+    const created = await app.request("/v1/session/bootstrap", { method: "POST", headers, body: body({ name: "Relinked First Company" }) });
+    expect(created.status).toBe(201);
+    const { companyId } = await created.json() as { companyId: string };
+    const [company] = await db`SELECT organization_id FROM company WHERE id = ${companyId}`;
+    expect(String(company!.organization_id)).toBe(orgId);
+    const [member] = await db`SELECT user_id, role FROM company_member WHERE company_id = ${companyId}`;
+    expect(member).toMatchObject({ user_id: existingId, role: "OWNER" });
+    const [subscription] = await db`SELECT plan_code FROM organization_subscription WHERE organization_id = ${orgId}`;
+    expect(subscription?.plan_code).toBe("TRIAL");
+    const [{ n: orgs }] = await db`SELECT count(*)::int AS n FROM organization WHERE name = 'Relinked First Company'` as unknown as [{ n: number }];
+    expect(Number(orgs)).toBe(0);
+    const replay = await app.request("/v1/session/bootstrap", { method: "POST", headers, body: body({ name: "Relinked Again" }) });
+    expect(replay.status).toBe(200);
+    expect((await replay.json() as { companyId: string }).companyId).toBe(companyId);
+
+    // Un compte suspendu n'est jamais rattaché : création refusée.
+    await db`UPDATE app_user SET suspended_at = now() WHERE id = ${existingId}`;
     activeSub = "clerk_collision_suspended";
     const suspended = await app.request("/v1/session/bootstrap", { method: "POST", headers, body: body({ name: "Must Not Exist Suspended" }) });
     expect(suspended.status).toBe(409);
     const [{ n: n2 }] = await db`SELECT count(*)::int AS n FROM organization WHERE name = 'Must Not Exist Suspended'` as unknown as [{ n: number }];
     expect(Number(n2)).toBe(0);
+    const [still] = await db`SELECT keycloak_sub FROM app_user WHERE id = ${existingId}`;
+    expect(still?.keycloak_sub).toBe("clerk_collision_new");
   });
 
   it("does not resolve through temporary shadow tables under the app role", async () => {
