@@ -63,9 +63,12 @@ export function sessionRoutes(deps: AppDeps) {
           const orgId = auth.organizationId;
           const userId = auth.userId;
           const companyId = randomUUID();
+          // Contexte d'organisation posé AVANT toute écriture : la politique
+          // RLS d'organization_subscription exige organization_id =
+          // app_organization_id().
+          await sql`select set_config('app.organization_id', ${orgId}, true)`;
           await sql`INSERT INTO organization_subscription (organization_id, plan_code, started_at, ended_at) VALUES (${orgId}, 'TRIAL', current_date, current_date + 14) ON CONFLICT (organization_id) DO NOTHING`;
           await sql`UPDATE organization_subscription SET started_at = current_date, ended_at = current_date + 14 WHERE organization_id = ${orgId} AND plan_code = 'TRIAL' AND ended_at < current_date`;
-          await sql`select set_config('app.organization_id', ${orgId}, true)`;
           await sql`INSERT INTO company (id, organization_id, name, country_code, currency, accounting_system, pack_version) VALUES (${companyId}, ${orgId}, ${input.name}, ${input.countryCode}, ${pack.identity.currency}, ${system}, ${pack.code + "@" + pack.version})`;
           await sql`select set_config('app.tenant_id', ${companyId}, true), set_config('app.organization_id', ${orgId}, true), set_config('app.user_id', ${userId}, true)`;
           for (const a of resolveChart()) await sql`INSERT INTO account (tenant_id, number, label, class, nature, lettrable, postable) VALUES (${companyId}, ${a.number}, ${a.label}, ${a.class}, ${a.nature}, ${a.lettrable}, ${a.postable})`;
