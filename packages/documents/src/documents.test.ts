@@ -103,20 +103,19 @@ run("pièces et capture IA (PostgreSQL)", () => {
     expect(bytes.bytes).toHaveLength(15);
   });
 
-  it("extrait via la passerelle (capture@1, image en base64), contrôle et journalise", async () => {
+  it("extrait via la passerelle (capture@2, image en base64), contrôle et journalise", async () => {
     provider.enqueue(extraction());
     const res = await serviceA.extract(docId);
-    expect(res.needsOcr).toBe(false);
     expect(res.extraction?.amount_incl_tax).toBe("118000");
     expect(res.issues).toEqual([]);
     expect(res.document.status).toBe("EXTRACTED");
     expect(res.document.extracted?.duplicate_key).toBe("cie|118000.0000|2025-03-05");
     const call = provider.calls.at(-1)!;
-    expect(call.promptVersion).toBe("capture@1");
+    expect(call.promptVersion).toBe("capture@2");
     expect(call.images?.[0]?.mediaType).toBe("image/jpeg");
     const log = await withTenant(db, { tenantId: tenantA }, (tx) => tx`SELECT capability, prompt_version, schema_valid, input FROM ai_call_log WHERE tenant_id = ${tenantA}`);
     expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({ capability: "capture", prompt_version: "capture@1", schema_valid: true });
+    expect(log[0]).toMatchObject({ capability: "capture", prompt_version: "capture@2", schema_valid: true });
     expect(JSON.stringify(log[0]!.input)).not.toContain("base64"); // les images ne sont pas journalisées
   });
 
@@ -146,7 +145,8 @@ run("pièces et capture IA (PostgreSQL)", () => {
   });
 
   it("valide : écriture au grand livre avec source AI, mémoire HUMAN_VALIDATION, audit", async () => {
-    const { proposal, entry } = await serviceA.validate(firstProposalId);
+    const { proposal, entry: posted } = await serviceA.validate(firstProposalId);
+    const entry = posted!;
     expect(proposal.status).toBe("VALIDATED");
     expect(proposal.entryId).toBe(entry.id);
     expect(entry.source).toBe("AI");
@@ -257,7 +257,7 @@ run("pièces et capture IA (PostgreSQL)", () => {
       ["571", "50000.0000"],
     ]);
     const { entry } = await serviceA.validate(p.id);
-    expect(entry.journalCode).toBe("CA");
+    expect(entry!.journalCode).toBe("CA");
   });
 
   it("isole les dossiers : le dossier B ne voit ni les pièces ni les propositions ni la mémoire de A", async () => {

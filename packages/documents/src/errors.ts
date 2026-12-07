@@ -4,7 +4,13 @@ export type DocumentsErrorCode =
   | "DOCUMENT_NOT_FOUND"
   | "PROPOSAL_NOT_FOUND"
   | "NOT_EXTRACTED"
-  | "NEEDS_OCR"
+  | "EXTRACTION_FAILED"
+  | "PDF_UNREADABLE"
+  | "PDF_TOO_MANY_PAGES"
+  | "STATEMENT_DOCUMENT"
+  | "MATCH_NOT_CORRECTABLE"
+  | "RECONCILIATION_FAILED"
+  | "NOT_A_STATEMENT"
   | "NO_AMOUNT"
   | "UNSUPPORTED_MIME"
   | "PROPOSAL_NOT_PENDING"
@@ -33,6 +39,7 @@ export function documentsErrorStatus(code: DocumentsErrorCode): 400 | 404 | 409 
     case "PROPOSAL_NOT_FOUND":
       return 404;
     case "PROPOSAL_NOT_PENDING":
+    case "RECONCILIATION_FAILED":
       return 409;
     case "INVALID_LINES":
     case "UNSUPPORTED_MIME":

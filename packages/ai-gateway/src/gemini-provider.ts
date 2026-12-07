@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: © ARGILETTE LLC — ARCOMPT, plateforme comptable OHADA (arcompt.com)
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
-import type { ModelProvider, ModelRequest, ModelResponse } from "./gateway.js";
+import { DOCUMENT_MIN_TIMEOUT_MS, type ModelProvider, type ModelRequest, type ModelResponse } from "./gateway.js";
 
 /**
  * Gemini provider using the REST API directly.  The API key is deliberately
@@ -39,6 +39,10 @@ export class GeminiProvider implements ModelProvider {
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
     const parts: GeminiPart[] = [];
+    for (const doc of req.documents ?? []) {
+      if (doc.mediaType !== "application/pdf" || !doc.data) throw new GeminiProviderError("Invalid document input");
+      parts.push({ inlineData: { mimeType: doc.mediaType, data: doc.data } });
+    }
     for (const image of req.images ?? []) {
       if (!image.mediaType || !image.data) throw new GeminiProviderError("Invalid image input");
       parts.push({ inlineData: { mimeType: image.mediaType, data: image.data } });
@@ -52,7 +56,7 @@ export class GeminiProvider implements ModelProvider {
     parts.push({ text: input });
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), req.documents?.length ? Math.max(this.timeoutMs, DOCUMENT_MIN_TIMEOUT_MS) : this.timeoutMs);
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`, {

@@ -593,6 +593,65 @@ export class TreasuryService {
     return this.markMatched(transactionId, lineId, "MANUAL", 1);
   }
 
+  /**
+   * Rapprochement d'une ligne de relevé lue sur une pièce (proposition MATCH
+   * validée par un humain). Atomique : retrouve la ligne déjà importée (même
+   * compte, date, montant, libellé), sinon l'enregistre sous un relevé rattaché
+   * à la pièce, puis applique les contrôles du rapprochement manuel.
+   * Idempotent : une ligne déjà rapprochée de la même écriture est renvoyée telle quelle.
+   */
+  async reconcileDocumentLine(input: { accountId: Id; documentId: Id; date: string; amount: string; label: string; reference?: string | null; lineId: Id }): Promise<{ transaction: BankTransaction; entryId: Id }> {
+    const amount = Money.parse(input.amount);
+    if (amount.isZero()) throw new TreasuryError("INVALID_INPUT", "Montant nul");
+    const label = input.label.trim() || "(sans libellé)";
+    return this.tx(async (tx) => {
+      const account = await this.loadAccount(tx, input.accountId);
+      if (!account.active) throw new TreasuryError("ACCOUNT_INACTIVE", `Compte ${account.label} désactivé`);
+      const rows = await tx`
+        SELECT a.number, e.status, e.id AS entry_id, l.debit::text AS debit, l.credit::text AS credit
+          FROM journal_line l JOIN journal_entry e ON e.id = l.entry_id JOIN account a ON a.id = l.account_id
+         WHERE l.tenant_id = ${this.ctx.tenantId} AND l.id = ${input.lineId}`;
+      const l = rows[0];
+      if (!l) throw new TreasuryError("LINE_NOT_FOUND", `Ligne ${input.lineId} introuvable`);
+      if (l.number !== account.accountNumber) throw new TreasuryError("INVALID_INPUT", `La ligne n'est pas sur le compte ${account.accountNumber}`);
+      if (l.status !== "VALIDATED") throw new TreasuryError("INVALID_STATE", "Seule une écriture validée se rapproche");
+      const signed = Money.parse(l.debit as string).sub(Money.parse(l.credit as string));
+      if (!signed.eq(amount)) throw new TreasuryError("AMOUNT_MISMATCH", `Montant ${signed.toString()} ≠ ${amount.toString()}`);
+
+      const existing = await tx`
+        SELECT id, status, matched_line_id FROM bank_transaction
+         WHERE tenant_id = ${this.ctx.tenantId} AND treasury_account_id = ${account.id} AND tx_date = ${input.date} AND amount = ${amount.toString()} AND label = ${label}
+         ORDER BY (status = 'UNMATCHED') DESC, created_at LIMIT 1`;
+      let transactionId: Id;
+      if (existing[0]) {
+        transactionId = existing[0].id as Id;
+        if (existing[0].status === "MATCHED" && existing[0].matched_line_id === input.lineId) {
+          return { transaction: await this.loadTransaction(tx, transactionId), entryId: l.entry_id as Id };
+        }
+        if (existing[0].status !== "UNMATCHED") throw new TreasuryError("INVALID_STATE", "Ligne de relevé déjà rapprochée ou ignorée");
+      } else {
+        const hash = statementHash(account.id, "PDF", [{ date: input.date, amount: amount.toString(), label, externalId: `doc:${input.documentId}:${input.lineId}` }]);
+        const [st] = await tx`
+          INSERT INTO bank_statement (tenant_id, treasury_account_id, period_from, period_to, source, document_id, hash, imported_by, imported_at)
+          VALUES (${this.ctx.tenantId}, ${account.id}, ${input.date}, ${input.date}, 'PDF', ${input.documentId}, ${hash}, ${this.ctx.userId}, ${this.now().toISOString()})
+          RETURNING id`;
+        const [t] = await tx`
+          INSERT INTO bank_transaction (tenant_id, statement_id, treasury_account_id, tx_date, label, amount, reference)
+          VALUES (${this.ctx.tenantId}, ${st!.id as Id}, ${account.id}, ${input.date}, ${label}, ${amount.toString()}, ${input.reference ?? null})
+          RETURNING id`;
+        transactionId = t!.id as Id;
+      }
+      const taken = await tx`SELECT id FROM bank_transaction WHERE tenant_id = ${this.ctx.tenantId} AND matched_line_id = ${input.lineId} AND status = 'MATCHED'`;
+      if (taken[0]) throw new TreasuryError("LINE_ALREADY_MATCHED", "Cette ligne du grand livre est déjà rapprochée", { lineId: input.lineId });
+      await tx`
+        UPDATE bank_transaction SET status = 'MATCHED', matched_line_id = ${input.lineId}, match_confidence = ${(1).toFixed(4)}, match_method = 'MANUAL',
+               matched_by = ${this.ctx.userId}, matched_at = ${this.now().toISOString()}
+         WHERE tenant_id = ${this.ctx.tenantId} AND id = ${transactionId} AND status = 'UNMATCHED'`;
+      await this.audit(tx, "treasury.transaction.match", "bank_transaction", transactionId, { lineId: input.lineId, method: "MANUAL", confidence: 1, documentId: input.documentId });
+      return { transaction: await this.loadTransaction(tx, transactionId), entryId: l.entry_id as Id };
+    });
+  }
+
   async unmatch(transactionId: Id): Promise<BankTransaction> {
     return this.tx(async (tx) => {
       const before = await this.loadTransaction(tx, transactionId);

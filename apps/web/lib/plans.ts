@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: © ARGILETTE LLC — ARCOMPT, plateforme comptable OHADA (arcompt.com)
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
 
-/** Catalogue commercial public (miroir de subscription_plan, migration 0037). */
+/** Catalogue commercial public (miroir de subscription_plan, migrations 0037 et 0041). */
 export interface PlanInfo {
   code: string;
   label: string;
@@ -12,9 +12,13 @@ export interface PlanInfo {
   tagline: string;
   features: string[];
   highlighted?: boolean;
+  /** Offre gratuite permanente : affichée « 0 FCFA », sans durée. */
+  free?: boolean;
+  /** Ligne d'information sous les fonctions (ce qui n'est pas inclus). */
+  note?: string;
 }
 
-export const PLAN_CODES = ["TRIAL", "ESSENTIEL", "PRO", "CABINET"] as const;
+export const PLAN_CODES = ["TRIAL", "GRATUIT", "ESSENTIEL", "PRO", "CABINET"] as const;
 
 export const PLANS: PlanInfo[] = [
   {
@@ -23,6 +27,15 @@ export const PLANS: PlanInfo[] = [
     price: 0,
     tagline: "14 jours pour tout essayer, sans carte bancaire.",
     features: ["Toutes les fonctions de l'offre Pro", "1 dossier comptable", "Jusqu'à 5 utilisateurs", "Sans engagement"],
+  },
+  {
+    code: "GRATUIT",
+    label: "Gratuit",
+    price: 0,
+    free: true,
+    tagline: "Le cœur comptable pour tenir sa comptabilité, sans limite de durée.",
+    features: ["Saisie, journaux et plan comptable OHADA", "Pièces jointes et catégorisation manuelle", "Balances, grand livre et exports", "1 dossier comptable", "1 utilisateur"],
+    note: "Sans limite de durée ; facturation, paie et IA sont dans les offres payantes.",
   },
   {
     code: "ESSENTIEL",
@@ -51,6 +64,12 @@ export const PLANS: PlanInfo[] = [
 
 export function formatCfa(value: number): string {
   return `${value.toLocaleString("fr-FR")} FCFA`;
+}
+
+/** Prix affiché d'une offre : « 0 FCFA » pour l'offre gratuite, « Gratuit » pour l'essai. */
+export function planPriceLabel(plan: PlanInfo): string {
+  if (plan.free) return formatCfa(0);
+  return plan.price === 0 ? "Gratuit" : formatCfa(plan.price);
 }
 
 export function planLabel(code: string): string {

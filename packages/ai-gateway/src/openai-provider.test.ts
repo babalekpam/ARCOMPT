@@ -40,6 +40,25 @@ describe("OpenAIProvider", () => {
     });
   });
 
+  it("sends a PDF as a base64 file part", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      response({
+        model: "gpt-4o-mini",
+        choices: [{ message: { role: "assistant", content: '{"ok":true}' } }],
+        usage: { prompt_tokens: 12, completion_tokens: 7, total_tokens: 19 },
+      }),
+    );
+    await new OpenAIProvider({ apiKey: "server-key", fetchImpl }).complete({
+      capability: "capture", promptVersion: "1", system: "Extract fields", input: { document: "invoice" },
+      documents: [{ mediaType: "application/pdf", data: "JVBERg==", filename: "facture.pdf" }],
+    });
+    const body = JSON.parse(String((fetchImpl.mock.calls[0]![1] as RequestInit).body));
+    expect(body.messages[1].content[1]).toEqual({
+      type: "file",
+      file: { filename: "facture.pdf", file_data: "data:application/pdf;base64,JVBERg==" },
+    });
+  });
+
   it("fails explicitly for malformed completions", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response({ model: "x", choices: [] }));
     await expect(new OpenAIProvider({ apiKey: "key", fetchImpl }).complete({

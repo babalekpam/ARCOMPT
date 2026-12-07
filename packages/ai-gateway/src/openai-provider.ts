@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: © ARGILETTE LLC — ARCOMPT, plateforme comptable OHADA (arcompt.com)
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
-import type { ModelProvider, ModelRequest, ModelResponse } from "./gateway.js";
+import { DOCUMENT_MIN_TIMEOUT_MS, type ModelProvider, type ModelRequest, type ModelResponse } from "./gateway.js";
 
 export interface OpenAIProviderOptions {
   /** Server-side only. Never pass this value to browser code. */
@@ -43,6 +43,13 @@ export class OpenAIProvider implements ModelProvider {
     if (input === undefined) throw new Error("OpenAI request input cannot be undefined");
 
     const content: Array<Record<string, unknown>> = [{ type: "text", text: input }];
+    for (const [i, doc] of (req.documents ?? []).entries()) {
+      if (doc.mediaType !== "application/pdf" || !doc.data) throw new Error("OpenAI document input is incomplete");
+      content.push({
+        type: "file",
+        file: { filename: doc.filename ?? `document-${i + 1}.pdf`, file_data: `data:${doc.mediaType};base64,${doc.data}` },
+      });
+    }
     for (const image of req.images ?? []) {
       if (!image.mediaType || !image.data) throw new Error("OpenAI image input is incomplete");
       content.push({
@@ -52,7 +59,8 @@ export class OpenAIProvider implements ModelProvider {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeoutMs = req.documents?.length ? Math.max(this.timeoutMs, DOCUMENT_MIN_TIMEOUT_MS) : this.timeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
       const endpoint = this.baseUrl.endsWith("/v1")
@@ -79,7 +87,7 @@ export class OpenAIProvider implements ModelProvider {
         signal: controller.signal,
       });
     } catch (error) {
-      if (controller.signal.aborted) throw new Error(`OpenAI request timed out after ${this.timeoutMs}ms`);
+      if (controller.signal.aborted) throw new Error(`OpenAI request timed out after ${timeoutMs}ms`);
       throw new Error(`OpenAI request failed: ${sanitizeError(error, this.opts.apiKey)}`);
     } finally {
       clearTimeout(timer);

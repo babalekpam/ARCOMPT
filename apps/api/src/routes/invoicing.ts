@@ -21,6 +21,7 @@ import { createProviderFromEnv } from "@arcompt/whatsapp";
 import { requireRole } from "../auth.js";
 import { idempotencyErrorResponse, withIdempotencyAround } from "../idempotency.js";
 import type { AppDeps } from "../app.js";
+import { entitlementsForAuth, upgradeRequiredBody } from "../entitlements.js";
 import { certificationConnectorFromEnv, paymentProvidersFromEnv } from "../config.js";
 import { createDunningSender, createMailer } from "../notifications.js";
 
@@ -213,6 +214,19 @@ export function invoicingRoutes(deps: InvoicingRouteDeps) {
     if (!deps.db) return c.json({ error: { code: "UNAVAILABLE", message: "Module facturation indisponible sans base de données" } }, 503);
     return next();
   });
+
+  // Droit fonctionnel : la facturation n'existe que dans les offres qui l'incluent (absente de GRATUIT).
+  // Lecture toujours permise (jamais de verrouillage des données) ; seules les écritures sont refusées.
+  // Chemins explicites : ce routeur est monté à la racine, un motif « * » toucherait les autres modules.
+  // Le webhook opérateur reste ouvert : il enregistre un encaissement déjà reçu.
+  const invoicingGate = async (c: Context, next: () => Promise<void>) => {
+    if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS") return next();
+    if (c.req.path.includes("/payments/webhook/")) return next();
+    const ent = await entitlementsForAuth(deps.db!, c.get("auth")).catch(() => null);
+    if (ent && !ent.features.invoicing) return c.json(upgradeRequiredBody(ent, "invoicing", "La facturation", "Essentiel"), 403);
+    return next();
+  };
+  for (const path of ["/products", "/products/*", "/sales", "/sales/*", "/purchases", "/purchases/*", "/payments", "/payments/*", "/dunning", "/dunning/*"]) r.use(path, invoicingGate);
 
   r.onError((err, c) => {
     if (err instanceof InvoicingError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, err.httpStatus as 400);

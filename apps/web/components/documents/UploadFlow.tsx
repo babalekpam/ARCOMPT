@@ -196,7 +196,7 @@ export function UploadFlow({ currency }: { currency: string }) {
           ) : (
             <Alert tone="success">{t("documents.upload.done")}</Alert>
           )}
-          <DocumentWorkbench document={result.document} currency={currency} jobId={result.jobId} showLink />
+          <DocumentWorkbench document={result.document} currency={currency} jobId={result.jobId} manualCapture={result.capture === "MANUAL"} showLink />
           <Button variant="secondary" onClick={reset}>{t("documents.upload.reset")}</Button>
         </>
       ) : null}

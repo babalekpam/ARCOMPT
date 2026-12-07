@@ -5,6 +5,7 @@ import { createDocumentsInfraFromEnv, createDocumentsServiceFromEnv } from "@arc
 import { MockProvider, PgConversationStore, WhatsAppBot, createProviderFromEnv, verifyMetaSignature, type WhatsAppProvider } from "@arcompt/whatsapp";
 import type { AppDeps } from "../app.js";
 import { ConfigError } from "../config.js";
+import { entitlementsForAuth } from "../entitlements.js";
 
 /**
  * Webhook WhatsApp. À monter SANS le middleware d'authentification tenant
@@ -89,6 +90,11 @@ export function whatsappRoutes(deps: WhatsAppRouteDeps) {
       provider,
       store: new PgConversationStore(db),
       documentsFor: (ctx) => createDocumentsServiceFromEnv(db, ctx),
+      // Offre sans lecture automatique (GRATUIT) : la pièce est enregistrée, la saisie reste manuelle.
+      captureAllowed: async (ctx) => {
+        const ent = await entitlementsForAuth(db, ctx).catch(() => null);
+        return !ent || ent.features.aiCapture;
+      },
       gateway: infra.gateway,
       baseCurrency: infra.baseCurrency,
       ...(process.env.WHATSAPP_MAX_AGE_SECONDS ? { maxMessageAgeMs: Number(process.env.WHATSAPP_MAX_AGE_SECONDS) * 1000 } : {}),

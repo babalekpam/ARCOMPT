@@ -10,7 +10,7 @@ vi.mock("@arcompt/documents", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@arcompt/documents")>();
   return { ...actual, createDocumentsServiceFromEnv: vi.fn() };
 });
-import { createDocumentsServiceFromEnv } from "@arcompt/documents";
+import { DocumentsError, createDocumentsServiceFromEnv } from "@arcompt/documents";
 
 describe("actual background handlers", () => {
   let fixture: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -46,16 +46,47 @@ describe("actual background handlers", () => {
 
   it("resumes extraction at proposal without calling AI twice", async () => {
     if (!fixture) return;
-    const extract = vi.fn().mockResolvedValue({ needsOcr: false });
-    const propose = vi.fn().mockResolvedValue({});
+    const extract = vi.fn().mockResolvedValue({ issues: [] });
+    const proposeAuto = vi.fn().mockResolvedValue([]);
     vi.mocked(createDocumentsServiceFromEnv).mockReturnValue({
-      getDocument: vi.fn().mockResolvedValue({ status: "EXTRACTED" }), extract, propose,
+      getDocument: vi.fn().mockResolvedValue({ status: "EXTRACTED" }), extract, proposeAuto,
     } as never);
     const { id } = await queue.enqueue("document.extract", { tenantId, userId, documentId: tenantId, organizationId: orgId });
     await queue.tick();
     expect(extract).not.toHaveBeenCalled();
-    expect(propose).toHaveBeenCalledWith(tenantId);
+    expect(proposeAuto).toHaveBeenCalledWith(tenantId);
     expect((await fixture.db`SELECT status FROM background_job WHERE id = ${id}`)[0]?.status).toBe("DONE");
+  });
+
+  it("does not retry a capture failure already shown on the document", async () => {
+    if (!fixture) return;
+    const extract = vi.fn().mockRejectedValue(new DocumentsError("PDF_UNREADABLE", "PDF illisible ou endommagé"));
+    const proposeAuto = vi.fn();
+    vi.mocked(createDocumentsServiceFromEnv).mockReturnValue({
+      getDocument: vi.fn().mockResolvedValue({ status: "UPLOADED" }), extract, proposeAuto,
+    } as never);
+    const { id } = await queue.enqueue("document.extract", { tenantId, userId, documentId: orgId, organizationId: orgId });
+    await queue.tick();
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(proposeAuto).not.toHaveBeenCalled();
+    expect((await fixture.db`SELECT status, attempts FROM background_job WHERE id = ${id}`)[0]).toMatchObject({ status: "DONE", attempts: 1 });
+  });
+
+  it("skips automatic reading when the plan has no AI capture (Gratuit)", async () => {
+    if (!fixture) return;
+    await fixture.db`INSERT INTO organization_subscription (organization_id, plan_code, price_per_dossier, started_at)
+      VALUES (${orgId}, 'GRATUIT', 0, current_date) ON CONFLICT (organization_id) DO UPDATE SET plan_code = 'GRATUIT', ended_at = NULL`;
+    const extract = vi.fn();
+    const proposeAuto = vi.fn();
+    vi.mocked(createDocumentsServiceFromEnv).mockReturnValue({
+      getDocument: vi.fn().mockResolvedValue({ status: "UPLOADED" }), extract, proposeAuto,
+    } as never);
+    const { id } = await queue.enqueue("document.extract", { tenantId, userId, documentId: userId, organizationId: orgId });
+    await queue.tick();
+    expect(extract).not.toHaveBeenCalled();
+    expect(proposeAuto).not.toHaveBeenCalled();
+    expect((await fixture.db`SELECT status FROM background_job WHERE id = ${id}`)[0]?.status).toBe("DONE");
+    await fixture.db`DELETE FROM organization_subscription WHERE organization_id = ${orgId}`;
   });
 
   it("imports CSV once even when acknowledgment is lost and the job runs again", async () => {

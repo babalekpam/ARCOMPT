@@ -6,7 +6,7 @@ import type { Sql } from "postgres";
 import type { AuthContext } from "./auth.js";
 
 /** Droits de l'organisation de l'appelant (contexte tenant de la requête). */
-export async function entitlementsForAuth(db: Sql, auth: AuthContext): Promise<Entitlements | null> {
+export async function entitlementsForAuth(db: Sql, auth: Pick<AuthContext, "tenantId" | "organizationId"> & { userId?: string }): Promise<Entitlements | null> {
   if (!auth.tenantId && !auth.organizationId) return null;
   return withTenant(db, auth, (tx) =>
     auth.organizationId
@@ -20,7 +20,7 @@ export function upgradeRequiredBody(ent: Entitlements, feature: string, label: s
   return {
     error: {
       code: "PLAN_UPGRADE_REQUIRED",
-      message: `${label} n'est pas inclus dans l'offre ${ent.label}. Passez à l'offre ${requiredPlan} pour l'activer.`,
+      message: `${label} n'est pas inclus dans l'offre ${ent.effectiveLabel}. Passez à l'offre ${requiredPlan} pour l'activer.`,
       details: { feature, planCode: ent.planCode, effectivePlanCode: ent.effectivePlanCode, requiredPlan },
     },
   };

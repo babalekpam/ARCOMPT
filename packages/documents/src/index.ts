@@ -7,6 +7,7 @@ export * from "./prompts.js";
 export * from "./categorize.js";
 export * from "./call-log.js";
 export * from "./security.js";
+export * from "./pdf.js";
 export * from "./service.js";
 export * from "./assistant.js";
 export * from "./anomalies.js";

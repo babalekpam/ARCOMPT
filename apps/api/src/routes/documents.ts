@@ -66,6 +66,18 @@ export function documentsRoutes(deps: AppDeps) {
 
   const service = (c: Context): DocumentsService => createDocumentsServiceFromEnv(deps.db!, c.get("auth"));
 
+  /**
+   * Droit fonctionnel : la lecture automatique des pièces (extraction et
+   * propositions) n'existe que dans les offres qui l'incluent. Le dépôt, la
+   * consultation et la décision humaine sur des propositions existantes restent ouverts.
+   */
+  const captureEntitlement = async (c: Context) => {
+    const ent = await entitlementsForAuth(deps.db!, c.get("auth")).catch(() => null);
+    return ent && !ent.features.aiCapture ? ent : null;
+  };
+  const captureRefused = (c: Context, ent: NonNullable<Awaited<ReturnType<typeof captureEntitlement>>>) =>
+    c.json(upgradeRequiredBody(ent, "aiCapture", "La lecture automatique des pièces", "Essentiel"), 403);
+
   r.onError((err, c) => {
     if (err instanceof DocumentsError) return c.json({ error: { code: err.code, message: err.message, details: err.details ?? null } }, documentsErrorStatus(err.code));
     if (err instanceof AiGatewayError) {
@@ -101,7 +113,9 @@ export function documentsRoutes(deps: AppDeps) {
     }
     const result = await service(c).upload({ bytes, ...(filename ? { filename } : {}), ...(mimeType ? { mimeType } : {}), ...(source ? { source } : {}) });
     let jobId: string | null = null;
-    if (deps.jobs && result.document.status === "UPLOADED") {
+    // Sans lecture automatique dans l'offre : la pièce est enregistrée, la saisie reste manuelle.
+    const captureBlocked = result.document.status === "UPLOADED" ? await captureEntitlement(c) : null;
+    if (deps.jobs && result.document.status === "UPLOADED" && !captureBlocked) {
       const auth = c.get("auth");
       const job = await deps.jobs.enqueue("document.extract", {
         tenantId: auth.tenantId, userId: auth.userId, documentId: result.document.id,
@@ -109,7 +123,7 @@ export function documentsRoutes(deps: AppDeps) {
       }, { jobId: `extract-${result.document.id}` });
       jobId = job.id;
     }
-    return c.json({ ...result, jobId: deps.jobStatusSupported ? jobId : null }, result.duplicate ? 200 : 201);
+    return c.json({ ...result, jobId: deps.jobStatusSupported ? jobId : null, ...(captureBlocked ? { capture: "MANUAL" as const } : {}) }, result.duplicate ? 200 : 201);
   });
 
   r.get("/documents/:id", async (c) => c.json(await service(c).getDocument(c.req.param("id"))));
@@ -126,8 +140,23 @@ export function documentsRoutes(deps: AppDeps) {
     return c.body(bytes.slice().buffer as ArrayBuffer);
   });
 
-  r.post("/documents/:id/extract", requireRole("OWNER", "ACCOUNTANT", "CASHIER"), async (c) => c.json(await service(c).extract(c.req.param("id"))));
-  r.post("/documents/:id/propose", requireRole("OWNER", "ACCOUNTANT", "CASHIER"), async (c) => c.json(await service(c).propose(c.req.param("id")), 201));
+  r.post("/documents/:id/extract", requireRole("OWNER", "ACCOUNTANT", "CASHIER"), async (c) => {
+    const blocked = await captureEntitlement(c);
+    if (blocked) return captureRefused(c, blocked);
+    return c.json(await service(c).extract(c.req.param("id")));
+  });
+  // Facture ou reçu : une proposition d'écriture. Relevé bancaire : { proposals, summary } (rapprochements à valider).
+  r.post("/documents/:id/propose", requireRole("OWNER", "ACCOUNTANT", "CASHIER"), async (c) => {
+    const blocked = await captureEntitlement(c);
+    if (blocked) return captureRefused(c, blocked);
+    const svc = service(c);
+    const document = await svc.getDocument(c.req.param("id"));
+    if (document.extracted?.document_type === "BANK_STATEMENT" && !document.extracted.failure) {
+      const result = await svc.proposeMatches(document.id);
+      return c.json({ document: result.document, proposals: result.proposals, summary: result.summary }, 201);
+    }
+    return c.json(await svc.propose(document.id), 201);
+  });
 
   // ---- Propositions / file de revue ---------------------------------------
   r.get("/proposals", async (c) => {
