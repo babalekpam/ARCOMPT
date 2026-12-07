@@ -11,12 +11,12 @@ import { ClerkAuthBridge, DevAuthBridge } from "../src/state/auth";
 import { I18nProvider, useI18n } from "../src/state/i18n";
 import { OutboxProvider } from "../src/state/outbox";
 import { SessionProvider } from "../src/state/session";
-import { colors, NoticeBox, Screen } from "../src/ui/kit";
+import { colors, GradientScreen, NoticeBox } from "../src/ui/kit";
 
 function Auth({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   if (DEV_AUTH) return <DevAuthBridge>{children}</DevAuthBridge>;
-  if (!CLERK_PUBLISHABLE_KEY) return <Screen><NoticeBox notice={{ kind: "error", message: t("login.missingKey") }} /></Screen>;
+  if (!CLERK_PUBLISHABLE_KEY) return <GradientScreen><NoticeBox notice={{ kind: "error", message: t("login.missingKey") }} /></GradientScreen>;
   return (
     <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} tokenCache={tokenCache}>
       <ClerkAuthBridge>{children}</ClerkAuthBridge>
@@ -27,7 +27,7 @@ function Auth({ children }: { children: ReactNode }) {
 function Routes() {
   const { t } = useI18n();
   return (
-    <Stack screenOptions={{ headerStyle: { backgroundColor: "#fff" }, headerTintColor: colors.brand, headerTitleStyle: { fontWeight: "700" }, headerBackTitle: t("common.back") }}>
+    <Stack screenOptions={{ headerStyle: { backgroundColor: colors.gradientTop }, headerTintColor: colors.onDark, headerShadowVisible: false, headerTitleStyle: { fontWeight: "700" }, headerBackTitle: t("common.back") }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="sign-in" options={{ title: t("login.title"), headerBackVisible: false }} />
       <Stack.Screen name="dossiers" options={{ title: t("company.list") }} />
@@ -42,7 +42,7 @@ function Routes() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <I18nProvider>
         <Auth>
           <SessionProvider>

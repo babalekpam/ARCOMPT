@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { Notice } from "../src/core/errors";
 import { useI18n } from "../src/state/i18n";
 import { useSession } from "../src/state/session";
-import { Button, Field, Muted, NoticeBox, Screen, Title } from "../src/ui/kit";
+import { BrandHeader, Button, Field, GradientScreen, Muted, NoticeBox, Title } from "../src/ui/kit";
 
 export default function MfaScreen() {
   const { status, verifyMfa, signOut } = useSession();
@@ -17,7 +17,8 @@ export default function MfaScreen() {
   const [error, setError] = useState<Notice | null>(null);
   const reason = status.kind === "blocked" && status.notice.kind === "mfa" ? status.notice.message : t("mfa.required");
   return (
-    <Screen>
+    <GradientScreen>
+      <BrandHeader />
       <Title>{t("mfa.title")}</Title>
       <NoticeBox notice={{ kind: "mfa", message: reason }} />
       <Muted>{t("mfa.hint")}</Muted>
@@ -32,6 +33,6 @@ export default function MfaScreen() {
       }} />
       <Muted>{t("mfa.enrollOnWeb")}</Muted>
       <Button variant="secondary" label={t("login.signOut")} onPress={() => { void signOut().then(() => router.replace("/sign-in")); }} />
-    </Screen>
+    </GradientScreen>
   );
 }

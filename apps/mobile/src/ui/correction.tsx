@@ -38,7 +38,7 @@ function AccountSearch({ onPick }: { onPick: (a: Account) => void }) {
       <Field label={t("documents.searchAccount")} value={q} onChangeText={setQ} autoCapitalize="none" />
       {found.map((a) => (
         <Pressable key={a.number} onPress={() => { onPick(a); setQ(""); }} style={{ paddingVertical: 6 }}>
-          <Text style={{ color: colors.petrol }}>{a.number} · {a.label}</Text>
+          <Text style={{ color: colors.accent }}>{a.number} · {a.label}</Text>
         </Pressable>
       ))}
     </View>

@@ -84,11 +84,11 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["bottom", "left", "right"]}>
-      <Stack.Screen options={{ headerRight: () => <Pressable onPress={() => { void signOut().then(() => router.replace("/sign-in")); }}><Text style={{ color: colors.petrol }}>{t("login.signOut")}</Text></Pressable> }} />
+      <Stack.Screen options={{ headerRight: () => <Pressable onPress={() => { void signOut().then(() => router.replace("/sign-in")); }}><Text style={{ color: colors.onDark }}>{t("login.signOut")}</Text></Pressable> }} />
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={false} onRefresh={() => { void docs.reload(); }} />}>
         <View style={[styles.row, { justifyContent: "space-between" }]}>
           <Text style={{ flex: 1, color: colors.brand, fontWeight: "700", fontSize: 16 }} numberOfLines={1}>{t("home.dossier", { name: dossierLabel(dossier) })}</Text>
-          {dossiers.length > 1 ? <Pressable onPress={() => router.push("/dossiers")}><Text style={{ color: colors.petrol }}>{t("company.switch")}</Text></Pressable> : null}
+          {dossiers.length > 1 ? <Pressable onPress={() => router.push("/dossiers")}><Text style={{ color: colors.accent, fontWeight: "600" }}>{t("company.switch")}</Text></Pressable> : null}
         </View>
 
         {mayCapture ? (

@@ -124,7 +124,7 @@ export default function CaptureScreen() {
           <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
             {pages.map((uri, i) => (
               <Pressable key={uri} onPress={() => setSelected(selected === i ? null : i)} accessibilityLabel={`${i + 1}`}>
-                <Image source={{ uri }} style={[s.thumb, selected === i && { borderColor: colors.teal }]} />
+                <Image source={{ uri }} style={[s.thumb, selected === i && { borderColor: colors.accent }]} />
                 <Text style={s.thumbNo}>{i + 1}</Text>
               </Pressable>
             ))}
@@ -150,7 +150,7 @@ const s = StyleSheet.create({
   guideWrap: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", padding: 24 },
   guide: { width: "86%", aspectRatio: 1 / 1.414, borderWidth: 2, borderColor: "rgba(255,255,255,0.9)", borderRadius: 8 },
   guideText: { marginTop: 12, color: "#fff", backgroundColor: "rgba(0,0,0,0.5)", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
-  panel: { backgroundColor: colors.brand, padding: 12, gap: 10 },
+  panel: { backgroundColor: colors.gradientMid, padding: 12, gap: 10 },
   thumb: { width: 54, height: 76, borderRadius: 4, borderWidth: 2, borderColor: "transparent", backgroundColor: "#333" },
   thumbNo: { position: "absolute", bottom: 2, right: 4, color: "#fff", fontWeight: "700", textShadowColor: "#000", textShadowRadius: 2 },
 });

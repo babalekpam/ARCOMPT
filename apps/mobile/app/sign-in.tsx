@@ -12,7 +12,7 @@ import { UUID_RE } from "../src/core/session";
 import { DEV_AUTH } from "../src/native/config";
 import { useAuthBridge } from "../src/state/auth";
 import { useI18n } from "../src/state/i18n";
-import { Button, Field, Muted, NoticeBox, Screen, Title } from "../src/ui/kit";
+import { BrandHeader, Button, Field, GradientScreen, Muted, NoticeBox, Title } from "../src/ui/kit";
 
 type ClerkErr = { message?: string; longMessage?: string } | null | undefined;
 const errText = (e: ClerkErr) => e?.longMessage || e?.message || "";
@@ -44,7 +44,8 @@ function ClerkSignIn() {
   if (step === "needs_client_trust" || step === "needs_second_factor") {
     const emailCode = step === "needs_client_trust";
     return (
-      <Screen>
+      <GradientScreen>
+        <BrandHeader />
         <Title>{emailCode ? t("login.code") : t("login.secondFactor")}</Title>
         <Muted>{emailCode ? t("login.codeHint") : t("login.secondFactorHint")}</Muted>
         {error ? <NoticeBox notice={{ kind: "error", message: error }} /> : null}
@@ -59,23 +60,23 @@ function ClerkSignIn() {
           ? <Button variant="secondary" label={t("login.newCode")} onPress={() => { void signIn.mfa.sendEmailCode(); }} />
           : <Button variant="secondary" label={backup ? t("login.secondFactor") : t("login.backupCode")} onPress={() => setBackup((b) => !b)} />}
         <Button variant="secondary" label={t("login.restart")} onPress={() => { void signIn.reset(); setError(null); }} />
-      </Screen>
+      </GradientScreen>
     );
   }
 
   if (step !== "needs_identifier" && step !== "needs_first_factor" && step !== "complete") {
     return (
-      <Screen>
+      <GradientScreen>
+        <BrandHeader />
         <NoticeBox notice={{ kind: "denied", message: t("login.unsupported") }} />
         <Button variant="secondary" label={t("login.restart")} onPress={() => { void signIn.reset(); }} />
-      </Screen>
+      </GradientScreen>
     );
   }
 
   return (
-    <Screen>
-      <Title>{t("login.title")}</Title>
-      <Muted>{t("login.subtitle")}</Muted>
+    <GradientScreen>
+        <BrandHeader subtitle={t("login.subtitle")} />
       {error ? <NoticeBox notice={{ kind: "error", message: error }} /> : null}
       <Field label={t("login.email")} value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
       <Field label={t("login.password")} value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" />
@@ -83,7 +84,7 @@ function ClerkSignIn() {
         const r = await signIn.password({ emailAddress: email.trim(), password });
         await after(r.error);
       }} />
-    </Screen>
+    </GradientScreen>
   );
 }
 
@@ -96,7 +97,8 @@ function DevSignIn() {
   const [organizationId, setOrganizationId] = useState("");
   const [roles, setRoles] = useState("OWNER");
   return (
-    <Screen>
+    <GradientScreen>
+        <BrandHeader />
       <Title>{t("login.devTitle")}</Title>
       <Muted>{t("login.devHint")}</Muted>
       <Field label={t("login.userId")} value={userId} onChangeText={setUserId} autoCapitalize="none" />
@@ -107,7 +109,7 @@ function DevSignIn() {
         await bridge.devSignIn?.({ userId: userId.trim(), tenantId: tenantId.trim(), organizationId: organizationId.trim() || null, roles: roles.trim() || null });
         router.replace("/");
       }} />
-    </Screen>
+    </GradientScreen>
   );
 }
 
