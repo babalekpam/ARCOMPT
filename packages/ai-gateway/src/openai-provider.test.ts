@@ -76,4 +76,12 @@ describe("OpenAIProvider", () => {
       expect(String(error).length).toBeLessThan(600);
     }
   });
+
+  it("replaces control characters in API errors with spaces", async () => {
+    const body = "line1\nline2\tcol\u0000nul\u001fus\u007fdel\u0080kept é";
+    const errorFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status: 500 }));
+    const message = await new OpenAIProvider({ apiKey: "secret", fetchImpl: errorFetch }).complete({ capability: "capture" as const, promptVersion: "1", system: "s", input: { a: 1 } }).then(() => "", (e: Error) => e.message);
+    expect(message).toContain("line1 line2 col nul us del\u0080kept é");
+    expect([...message].some((ch) => ch.charCodeAt(0) <= 0x1f || ch.charCodeAt(0) === 0x7f)).toBe(false);
+  });
 });

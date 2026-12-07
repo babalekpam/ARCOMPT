@@ -49,4 +49,12 @@ describe("AnthropicProvider", () => {
       expect((error as Error).message.length).toBeLessThan(600);
     }
   });
+
+  it("replaces control characters in API errors with spaces", async () => {
+    const body = "line1\nline2\tcol\u0000nul\u001fus\u007fdel\u0080kept é";
+    const errorFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status: 500 }));
+    const message = await new AnthropicProvider({ apiKey: "secret", fetchImpl: errorFetch }).complete(request).then(() => "", (e: Error) => e.message);
+    expect(message).toContain("line1 line2 col nul us del\u0080kept é");
+    expect([...message].some((ch) => ch.charCodeAt(0) <= 0x1f || ch.charCodeAt(0) === 0x7f)).toBe(false);
+  });
 });
