@@ -89,6 +89,38 @@ run("Zone sensible — réinitialisation du dossier", () => {
     expect(res.status).toBe(403);
   });
 
+  it("mode dev sans X-Roles : rôle ACCOUNTANT par défaut, refusé sur les deux routes", async () => {
+    const noRoles = Object.fromEntries(Object.entries(headers(tenantId)).filter(([name]) => name !== "x-roles"));
+    const summary = await app.request("/v1/company/reset-summary", { headers: noRoles });
+    expect(summary.status).toBe(403);
+    const reset = await app.request("/v1/company/reset-data", {
+      method: "POST",
+      headers: noRoles,
+      body: JSON.stringify({ confirmName: COMPANY_NAME }),
+    });
+    expect(reset.status).toBe(403);
+  });
+
+  it("mode dev : une valeur de rôle invalide n'accorde rien", async () => {
+    for (const roles of ["SUPERADMIN", "owner", "OWNER;ACCOUNTANT", "SUPERADMIN, ACCOUNTANT"]) {
+      const res = await app.request("/v1/company/reset-summary", { headers: headers(tenantId, roles) });
+      expect(res.status, roles).toBe(403);
+    }
+    const reset = await app.request("/v1/company/reset-data", {
+      method: "POST",
+      headers: headers(tenantId, "SUPERADMIN"),
+      body: JSON.stringify({ confirmName: COMPANY_NAME }),
+    });
+    expect(reset.status).toBe(403);
+  });
+
+  it("mode dev : X-Roles OWNER (seul ou dans une liste) passe le contrôle de rôle", async () => {
+    for (const roles of ["OWNER", "ACCOUNTANT, OWNER", "SUPERADMIN,OWNER"]) {
+      const res = await app.request("/v1/company/reset-summary", { headers: headers(tenantId, roles) });
+      expect(res.status, roles).toBe(200);
+    }
+  });
+
   it("expose les compteurs au propriétaire", async () => {
     const res = await app.request("/v1/company/reset-summary", { headers: headers(tenantId) });
     expect(res.status).toBe(200);
