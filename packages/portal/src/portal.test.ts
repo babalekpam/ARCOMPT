@@ -359,7 +359,7 @@ run("facturation, marque blanche, usage", () => {
     expect(trial).toMatchObject({ planCode: "TRIAL", activeDossiers: 2, total: "0.0000" });
     await db`UPDATE organization_subscription SET plan_code = 'CABINET' WHERE organization_id = ${firm.id}`;
     const cabinet = await portal.computeInvoiceForOrganization(orgCtx, THIS_MONTH);
-    expect(cabinet).toMatchObject({ planCode: "CABINET", currency: "XOF", activeDossiers: 2, unitPrice: "12000.0000", total: "24000.0000" });
+    expect(cabinet).toMatchObject({ planCode: "CABINET", currency: "XOF", activeDossiers: 2, unitPrice: "75000.0000", total: "75000.0000" }); // forfait Cabinet (0038)
     expect((await portal.computeInvoiceForOrganization(orgCtx, "2000-01")).activeDossiers).toBe(0);
     await expect(portal.computeInvoiceForOrganization(orgCtx, "2025-13")).rejects.toMatchObject({ code: "VALIDATION" });
   });
@@ -380,10 +380,10 @@ run("facturation, marque blanche, usage", () => {
     await db`UPDATE organization_subscription SET plan_code = 'TRIAL' WHERE organization_id = ${firm.id}`;
     await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 3, documents: 1 });
     const u = await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 3 });
-    expect(u).toMatchObject({ month: "2025-06", aiCalls: 6, documents: 1, whatsappMessages: 0, quotas: { aiCalls: 50 }, exceeded: { aiCalls: false } });
-    const over = await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 100 });
+    expect(u).toMatchObject({ month: "2025-06", aiCalls: 6, documents: 1, whatsappMessages: 0, quotas: { aiCalls: 500 }, exceeded: { aiCalls: false } }); // quota essai (0037)
+    const over = await portal.incrementUsage(ctxA, { month: "2025-06", aiCalls: 500 });
     expect(over.exceeded.aiCalls).toBe(true);
-    expect((await portal.getUsage(ctxA, "2025-06")).aiCalls).toBe(106);
+    expect((await portal.getUsage(ctxA, "2025-06")).aiCalls).toBe(506);
     expect((await portal.getUsage(ctxB, "2025-06")).aiCalls).toBe(0);
     expect((await portal.getUsage(ctxA)).month).toBe("2025-06");
     await expect(portal.incrementUsage(ctxA, { aiCalls: -1 })).rejects.toMatchObject({ code: "VALIDATION" });
@@ -492,7 +492,7 @@ run("seedFirmDemo", () => {
     expect(members.filter((m) => m.role === "OWNER")).toHaveLength(3);
     expect(members.filter((m) => m.role === "REVIEWER")).toHaveLength(3);
     expect((await orgs.getOrganization(ctx)).mfaRequired).toBe(true);
-    expect((await portal.computeInvoiceForOrganization(ctx, THIS_MONTH)).total).toBe("36000.0000");
+    expect((await portal.computeInvoiceForOrganization(ctx, THIS_MONTH)).total).toBe("75000.0000"); // forfait Cabinet (0038), indépendant du nombre de dossiers
   });
 });
 
