@@ -24,7 +24,7 @@ export function PlanChanger({ organizationId, currentPlan }: { organizationId: s
         `/platform/organizations/${organizationId}/subscription`,
         { method: "PUT", body: { planCode, startedAt: startedAt || null, endedAt: endedAt || null } },
       );
-      setMsg(`Offre mise à jour : ${result.previousPlan ?? "—"} → ${result.planCode}. Changement journalisé.`);
+      setMsg(`Offre mise à jour : ${result.previousPlan ?? "aucune"} → ${result.planCode}. Changement journalisé.`);
       setOpen(false);
       router.refresh();
     } catch (e) {
@@ -52,7 +52,7 @@ export function PlanChanger({ organizationId, currentPlan }: { organizationId: s
           Nouvelle offre
           <Select value={planCode} onChange={(e) => setPlanCode(e.target.value)} className="mt-1" aria-label="Nouvelle offre">
             {PLANS.map((p) => (
-              <option key={p.code} value={p.code}>{p.label} — {p.price === 0 ? "gratuit" : `${formatCfa(p.price)}/dossier/mois`}</option>
+              <option key={p.code} value={p.code}>{p.label} · {p.free ? `${formatCfa(0)}, permanente` : p.price === 0 ? "gratuit" : `${formatCfa(p.price)}/${p.flat ? "cabinet" : "dossier"}/mois`}</option>
             ))}
           </Select>
         </label>

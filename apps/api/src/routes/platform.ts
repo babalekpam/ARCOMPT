@@ -17,7 +17,7 @@ export type SetSubscriptionFn = (
   input: SetSubscriptionInput,
 ) => Promise<Record<string, unknown>>;
 
-const PLAN_CODES = ["TRIAL", "ESSENTIEL", "PRO", "CABINET"];
+const PLAN_CODES = ["GRATUIT", "TRIAL", "ESSENTIEL", "PRO", "CABINET"];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function platformRoutes(

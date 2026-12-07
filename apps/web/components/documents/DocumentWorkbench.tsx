@@ -12,19 +12,22 @@ import { Button, LinkButton } from "@/components/ui/Button";
 import { ExtractionCard } from "./ExtractionCard";
 import { documentStatusTone, formatBytes } from "./helpers";
 import { ProposalCard } from "./ProposalCard";
-import type { DocumentRecord, ExtractResult, ProposalRecord } from "./types";
+import type { DocumentRecord, ExtractedData, ExtractResult, ProposalRecord, StatementProposeResult } from "./types";
 
 /**
  * Atelier d'une pièce : fiche, lien de téléchargement, puis « Extraire » et
  * « Proposer une écriture ». L'extraction et la proposition affichées sont
  * celles renvoyées par l'API ; rien n'est comptabilisé ici.
  */
-export function DocumentWorkbench({ document: initial, currency, proposals = [], showLink = false, jobId }: { document: DocumentRecord; currency: string; proposals?: ProposalRecord[]; showLink?: boolean; jobId?: string | null }) {
+const fromStored = (doc: DocumentRecord, extracted: ExtractedData): ExtractResult => ({ document: doc, extraction: extracted, issues: extracted.issues ?? [] });
+
+export function DocumentWorkbench({ document: initial, currency, proposals = [], showLink = false, jobId, manualCapture = false }: { document: DocumentRecord; currency: string; proposals?: ProposalRecord[]; showLink?: boolean; jobId?: string | null; manualCapture?: boolean }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [doc, setDoc] = useState(initial);
-  const [extract, setExtract] = useState<ExtractResult | null>(initial.extracted ? { document: initial, extraction: initial.extracted, issues: initial.extracted.issues ?? [], needsOcr: initial.extracted.needs_ocr ?? false } : null);
+  const [extract, setExtract] = useState<ExtractResult | null>(initial.extracted ? fromStored(initial, initial.extracted) : null);
   const [proposal, setProposal] = useState<ProposalRecord | null>(null);
+  const [matches, setMatches] = useState<StatementProposeResult | null>(null);
   const [busy, setBusy] = useState<"extract" | "propose" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [queued, setQueued] = useState(Boolean(jobId));
@@ -48,7 +51,7 @@ export function DocumentWorkbench({ document: initial, currency, proposals = [],
         if (!live) return;
         setError(null);
         setDoc(updated);
-        if (updated.extracted) setExtract({ document: updated, extraction: updated.extracted, issues: updated.extracted.issues ?? [], needsOcr: updated.extracted.needs_ocr ?? false });
+        if (updated.extracted) setExtract(fromStored(updated, updated.extracted));
         router.refresh();
       } catch (e) {
         if (live) setError(errorMessage(e));
@@ -66,14 +69,27 @@ export function DocumentWorkbench({ document: initial, currency, proposals = [],
         setExtract(r);
         setDoc(r.document);
       } else {
-        const p = await apiClient<ProposalRecord>(`/documents/${doc.id}/propose`, { method: "POST" });
-        setProposal(p);
-        if (p.extraction) setExtract({ document: doc, extraction: p.extraction, issues: p.extraction.issues ?? [], needsOcr: p.extraction.needs_ocr ?? false });
-        setDoc((d) => ({ ...d, status: "PROPOSED" }));
+        const r = await apiClient<ProposalRecord | StatementProposeResult>(`/documents/${doc.id}/propose`, { method: "POST" });
+        if ("proposals" in r) {
+          // Relevé bancaire : rapprochements à valider dans la file de revue.
+          setMatches(r);
+          setDoc(r.document);
+          if (r.document.extracted) setExtract(fromStored(r.document, r.document.extracted));
+        } else {
+          setProposal(r);
+          if (r.extraction) setExtract(fromStored(doc, r.extraction));
+          setDoc((d) => ({ ...d, status: "PROPOSED" }));
+        }
         router.refresh();
       }
     } catch (e) {
       setError(errorMessage(e));
+      // Une lecture impossible est enregistrée sur la pièce : afficher son motif.
+      try {
+        const updated = await apiClient<DocumentRecord>(`/documents/${doc.id}`);
+        setDoc(updated);
+        if (updated.extracted) setExtract(fromStored(updated, updated.extracted));
+      } catch { /* l'erreur affichée suffit */ }
     } finally {
       setBusy(null);
     }
@@ -92,6 +108,7 @@ export function DocumentWorkbench({ document: initial, currency, proposals = [],
           {doc.mimeType} · {formatBytes(doc.sizeBytes)} · {formatDate(locale, doc.createdAt)} · <span className="font-mono">{doc.id}</span>
         </p>
         {queued ? <p className="mt-2 text-sm" role="status">{t("documents.actions.extracting")}</p> : null}
+        {manualCapture ? <Alert tone="info" className="mt-3">{t("documents.upload.manualCapture")} <LinkButton href="/settings/offers" variant="ghost" size="sm">{t("documents.upload.seeOffers")}</LinkButton></Alert> : null}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={() => void run("extract")} disabled={busy !== null || queued}>
             {busy === "extract" ? t("documents.actions.extracting") : t("documents.actions.extract")}
@@ -110,8 +127,14 @@ export function DocumentWorkbench({ document: initial, currency, proposals = [],
         </div>
         {error ? <Alert tone="danger" className="mt-3">{error}{failedJob ? <span className="ml-2"><LinkButton href="/operations/jobs" variant="ghost" size="sm">Voir les travaux en échec</LinkButton></span> : null}</Alert> : null}
       </div>
-      {extract ? <ExtractionCard extraction={extract.extraction} issues={extract.issues} needsOcr={extract.needsOcr} fallbackCurrency={currency} /> : null}
+      {extract || doc.extracted?.failure ? <ExtractionCard extraction={extract?.extraction ?? null} issues={extract?.issues ?? []} failure={doc.extracted?.failure ?? null} fallbackCurrency={currency} /> : null}
       {proposal ? <ProposalCard proposal={proposal} currency={currency} /> : null}
+      {matches ? (
+        <Alert tone={matches.proposals.length > 0 ? "success" : "info"}>
+          {t("documents.matching.summary", { proposed: matches.summary.proposed, lines: matches.summary.lines, unmatched: matches.summary.unmatched })}
+          {matches.proposals.length > 0 ? <span className="ml-2"><LinkButton href="/documents/review" variant="ghost" size="sm">{t("documents.proposal.goReview")}</LinkButton></span> : null}
+        </Alert>
+      ) : null}
       {others.length > 0 ? (
         <div className="space-y-3">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">{t("documents.detail.proposals")}</h3>

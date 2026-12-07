@@ -14,14 +14,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@arcompt/ledger": "workspace:*",
-    "@arcompt/db": "workspace:*",
-    "postgres": "^3.4.5",
-    "zod": "^3.24.1",
     "@arcompt/ai-gateway": "workspace:*",
-    "@arcompt/storage": "workspace:*",
+    "@arcompt/db": "workspace:*",
     "@arcompt/jobs": "workspace:*",
-    "@arcompt/statements": "workspace:*"
+    "@arcompt/ledger": "workspace:*",
+    "@arcompt/statements": "workspace:*",
+    "@arcompt/storage": "workspace:*",
+    "@arcompt/treasury": "workspace:*",
+    "pdf-lib": "^1.17.1",
+    "postgres": "^3.4.5",
+    "zod": "^3.24.1"
   },
   "author": "ARGILETTE LLC",
   "license": "LicenseRef-ARGILETTE-Proprietary"

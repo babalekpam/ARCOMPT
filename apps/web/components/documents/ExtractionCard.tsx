@@ -18,12 +18,12 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 /** Extraction IA d'une pièce : fournisseur, date, HT/TVA/TTC, confiance et contrôles. Jamais une vérité comptable. */
-export function ExtractionCard({ extraction, issues = [], needsOcr = false, fallbackCurrency }: { extraction: DocumentExtraction | null; issues?: GuardIssue[]; needsOcr?: boolean; fallbackCurrency: string }) {
+export function ExtractionCard({ extraction, issues = [], failure = null, fallbackCurrency }: { extraction: DocumentExtraction | null; issues?: GuardIssue[]; failure?: { code: string; message: string } | null; fallbackCurrency: string }) {
   const { t, locale } = useI18n();
-  if (!extraction) {
+  if (failure || !extraction) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-300 p-4 text-sm text-slate-500 dark:border-slate-700">
-        {needsOcr ? t("documents.extraction.needsOcr") : t("documents.extraction.none")}
+      <div className={`rounded-xl border border-dashed p-4 text-sm ${failure ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" : "border-slate-300 text-slate-500 dark:border-slate-700"}`} role={failure ? "alert" : undefined}>
+        {failure ? <><p className="font-medium">{t("documents.extraction.failed")}</p><p className="mt-1">{failure.message}</p><p className="mt-1 text-xs">{t("documents.extraction.failedHint")}</p></> : t("documents.extraction.none")}
       </div>
     );
   }
@@ -39,7 +39,6 @@ export function ExtractionCard({ extraction, issues = [], needsOcr = false, fall
           </Badge>
         </div>
       </div>
-      {needsOcr ? <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{t("documents.extraction.needsOcr")}</p> : null}
       <dl className="divide-y divide-slate-100 dark:divide-slate-800">
         <Row label={t("documents.extraction.supplier")} value={extraction.supplier_name} />
         {extraction.supplier_tax_id ? <Row label={t("documents.extraction.taxId")} value={<span className="font-mono text-xs">{extraction.supplier_tax_id}</span>} /> : null}

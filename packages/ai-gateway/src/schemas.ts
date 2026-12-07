@@ -9,9 +9,24 @@ import { z } from "zod";
 const money = z.string().regex(/^-?\d+(\.\d{1,4})?$/, "montant décimal (4 décimales max)");
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** Capture de pièce : le modèle vision lit une facture ou un reçu. */
+/** Ligne de relevé bancaire lue sur la pièce : montant positif, sens vu de l'entreprise. */
+export const StatementLineSchema = z.object({
+  date: isoDate,
+  label: z.string().min(1),
+  amount: z.string().regex(/^\d+(\.\d{1,4})?$/, "montant positif (4 décimales max)"),
+  /** IN = encaissement (crédit du relevé), OUT = décaissement (débit du relevé). */
+  direction: z.enum(["IN", "OUT"]),
+  reference: z.string().nullable().optional(),
+});
+export type StatementLine = z.infer<typeof StatementLineSchema>;
+
+/**
+ * Capture de pièce : le modèle vision lit une facture, un reçu ou un relevé.
+ * INVOICE = facture reçue d'un fournisseur ; SALES_INVOICE = facture émise par
+ * le dossier à un client ; BANK_STATEMENT porte ses lignes dans statement_lines.
+ */
 export const DocumentExtractionSchema = z.object({
-  document_type: z.enum(["INVOICE", "RECEIPT", "BANK_STATEMENT", "PAYSLIP", "OTHER"]),
+  document_type: z.enum(["INVOICE", "SALES_INVOICE", "RECEIPT", "BANK_STATEMENT", "PAYSLIP", "OTHER"]),
   supplier_name: z.string().nullable(),
   supplier_tax_id: z.string().nullable(),
   customer_name: z.string().nullable(),
@@ -24,6 +39,10 @@ export const DocumentExtractionSchema = z.object({
   lines: z
     .array(z.object({ description: z.string(), quantity: money.nullable(), unit_price: money.nullable(), amount: money.nullable() }))
     .default([]),
+  /** Relevé bancaire uniquement : opérations, et identité du compte pour retrouver le compte de trésorerie. */
+  statement_lines: z.array(StatementLineSchema).optional(),
+  bank_name: z.string().nullable().optional(),
+  bank_account: z.string().nullable().optional(),
   confidence: z.number().min(0).max(1),
   notes: z.string().nullable(),
 });

@@ -46,23 +46,26 @@ export interface CategorizerDeps {
  * comptes en contexte. Le compte renvoyé est vérifié ensuite par `checkProposal`.
  */
 export async function categorize(tx: Sql, deps: CategorizerDeps, input: CategorizationInput, chart: Map<string, ChartAccountInfo>): Promise<CategorizationResult> {
+  const side = input.side ?? "EXPENSE";
+  // Une facture de vente ne prend qu'un produit (classe 7) ; une charge n'en prend jamais.
+  const fitsSide = (account: string) => (side === "REVENUE" ? account.startsWith("7") : !account.startsWith("7"));
   const rules = await loadRules(tx, deps.ctx.tenantId);
-  const rule = rules.find((r) => ruleMatches(r, input));
+  const rule = rules.find((r) => fitsSide(r.accountNumber) && ruleMatches(r, input));
   if (rule) {
     return { accountNumber: rule.accountNumber, vatCode: rule.vatCode, confidence: 0.98, rationale: `Règle du dossier « ${rule.pattern} »`, by: "RULE" };
   }
 
   const matches = await deps.memory.nearest(tx, { partnerName: input.partnerName, description: input.description });
-  const best = matches[0];
+  const best = matches.find((m) => fitsSide(m.accountNumber));
   if (best) {
     const confidence = Math.min(0.97, 0.7 + 0.3 * best.score);
     const origin = best.source === "HUMAN_CORRECTION" ? "correction" : "validation";
     return { accountNumber: best.accountNumber, vatCode: best.vatCode, confidence, rationale: `Mémoire du dossier (${origin} précédente : ${best.partnerName ?? best.description})`, by: "MEMORY" };
   }
 
-  const isRevenue = input.documentType === "OTHER" ? false : false;
+  const isRevenue = side === "REVENUE";
   const candidates = [...chart.values()]
-    .filter((a) => a.postable && a.active && (a.number.startsWith("6") || a.number.startsWith("7")))
+    .filter((a) => a.postable && a.active && (isRevenue ? a.number.startsWith("7") : a.number.startsWith("6") || a.number.startsWith("7")))
     .map((a) => ({ number: a.number, label: a.label }));
   const { data } = await deps.gateway.callJson(
     { tenantId: deps.ctx.tenantId, userId: deps.ctx.userId },
@@ -71,7 +74,8 @@ export async function categorize(tx: Sql, deps: CategorizerDeps, input: Categori
       promptVersion: CATEGORIZE_PROMPT_VERSION,
       system: CATEGORIZE_SYSTEM,
       input: {
-        supplier: input.partnerName,
+        supplier: isRevenue ? null : input.partnerName,
+        ...(isRevenue ? { customer: input.partnerName } : {}),
         description: input.description,
         amount: input.amount ?? null,
         document_type: input.documentType ?? null,
@@ -82,5 +86,9 @@ export async function categorize(tx: Sql, deps: CategorizerDeps, input: Categori
     },
     CategorizationSchema,
   );
+  if (isRevenue && !fitsSide(data.account_number)) {
+    // Compte hors classe 7 pour une vente : gardé pour la revue, jamais en validation en un geste.
+    return { accountNumber: data.account_number, vatCode: data.vat_code, confidence: Math.min(data.confidence, 0.5), rationale: `${data.rationale} (compte hors classe 7 pour une vente : à vérifier)`, by: "LLM" };
+  }
   return { accountNumber: data.account_number, vatCode: data.vat_code, confidence: data.confidence, rationale: data.rationale, by: "LLM" };
 }

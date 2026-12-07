@@ -1,14 +1,18 @@
 import type { Sql } from "postgres";
 import { loadPack, type CountryPack } from "@arcompt/country-packs";
 import { withTenant } from "@arcompt/db";
-import { createDocumentsServiceFromEnv } from "@arcompt/documents";
+import { DocumentsError, createDocumentsServiceFromEnv, type DocumentsErrorCode } from "@arcompt/documents";
 import { InvoicingService } from "@arcompt/invoicing";
 import type { JobQueue } from "@arcompt/jobs";
 import { Ledger, PostgresStore } from "@arcompt/ledger";
 import { TreasuryError, TreasuryService } from "@arcompt/treasury";
 import { createProviderFromEnv } from "@arcompt/whatsapp";
 import { createDunningSender, createMailer } from "./notifications.js";
+import { entitlementsForAuth } from "./entitlements.js";
 import { log } from "./telemetry.js";
+
+/** Échecs de lecture déjà enregistrés sur la pièce (EXTRACTION_FAILED) : un nouvel essai n'y changerait rien. */
+const DETERMINISTIC_CAPTURE_FAILURES = new Set<DocumentsErrorCode>(["PDF_UNREADABLE", "PDF_TOO_MANY_PAGES", "EXTRACTION_FAILED", "UNSUPPORTED_MIME"]);
 
 const packs = new Map<string, CountryPack>();
 
@@ -18,12 +22,23 @@ export function registerJobHandlers(queue: JobQueue, db: Sql): void {
     const documents = createDocumentsServiceFromEnv(db, ctx);
     const document = await documents.getDocument(payload.documentId);
     if (document.status === "PROPOSED" || document.status === "POSTED" || document.status === "REJECTED") return;
-    if (document.status === "NEEDS_OCR") return;
+    // Échec de lecture déjà montré sur la pièce : l'utilisateur relance ou saisit à la main, pas de nouvel essai en boucle.
+    if (document.status === "EXTRACTION_FAILED") return;
+    // Offre sans lecture automatique (GRATUIT) : la pièce reste déposée pour une saisie manuelle.
+    const ent = await entitlementsForAuth(db, ctx).catch(() => null);
+    if (ent && !ent.features.aiCapture) return;
     if (document.status !== "EXTRACTED") {
-      const result = await documents.extract(payload.documentId);
-      if (result.needsOcr) return;
+      try {
+        await documents.extract(payload.documentId);
+      } catch (e) {
+        if (e instanceof DocumentsError && DETERMINISTIC_CAPTURE_FAILURES.has(e.code)) {
+          log("info", "job.document.extract.failed", { tenantId: payload.tenantId, documentId: payload.documentId, code: e.code });
+          return;
+        }
+        throw e;
+      }
     }
-    await documents.propose(payload.documentId);
+    await documents.proposeAuto(payload.documentId);
     log("info", "job.document.extract.done", { tenantId: payload.tenantId, documentId: payload.documentId });
   });
 

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: © ARGILETTE LLC — ARCOMPT, plateforme comptable OHADA (arcompt.com)
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
-import type { ModelProvider, ModelRequest, ModelResponse } from "./gateway.js";
+import { DOCUMENT_MIN_TIMEOUT_MS, type ModelProvider, type ModelRequest, type ModelResponse } from "./gateway.js";
 
 /**
  * Fournisseur Claude via l'API Messages (fetch natif, sans SDK). La clé API
@@ -40,6 +40,10 @@ export class AnthropicProvider implements ModelProvider {
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
     const content: Array<Record<string, unknown>> = [];
+    for (const doc of req.documents ?? []) {
+      if (doc.mediaType !== "application/pdf" || !doc.data) throw new Error("Anthropic document input is incomplete");
+      content.push({ type: "document", source: { type: "base64", media_type: doc.mediaType, data: doc.data } });
+    }
     for (const img of req.images ?? []) {
       if (!img.mediaType || !img.data) throw new Error("Anthropic image input is incomplete");
       content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
@@ -54,7 +58,8 @@ export class AnthropicProvider implements ModelProvider {
     content.push({ type: "text", text: input });
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeoutMs = req.documents?.length ? Math.max(this.timeoutMs, DOCUMENT_MIN_TIMEOUT_MS) : this.timeoutMs;
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.baseUrl}/v1/messages`, {
@@ -69,7 +74,7 @@ export class AnthropicProvider implements ModelProvider {
         signal: controller.signal,
       });
     } catch (error) {
-      if (controller.signal.aborted) throw new Error(`Anthropic request timed out after ${this.timeoutMs}ms`);
+      if (controller.signal.aborted) throw new Error(`Anthropic request timed out after ${timeoutMs}ms`);
       throw new Error(`Anthropic request failed: ${sanitizeError(error, this.opts.apiKey)}`);
     } finally {
       clearTimeout(timer);

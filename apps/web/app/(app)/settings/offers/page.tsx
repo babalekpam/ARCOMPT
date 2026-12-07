@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { PLANS, formatCfa } from "@/lib/plans";
+import { PLANS, planPriceLabel } from "@/lib/plans";
 import { apiClient } from "@/lib/api-client";
 
 interface EntitlementsView {
   planCode: string;
+  effectivePlanCode?: string;
   label: string;
+  effectiveLabel?: string;
 }
 
 /**
@@ -23,7 +25,7 @@ export default function SettingsOffersPage() {
     apiClient<EntitlementsView>("/portal/org/entitlements").then(setCurrent).catch(() => { /* page informative */ });
   }, []);
   return (
-    <div className="mx-auto max-w-5xl py-6">
+    <div className="mx-auto max-w-6xl py-6">
       <Link href="/settings" className="text-sm font-medium text-slate-600 underline-offset-4 hover:underline dark:text-slate-300">
         ← Retour aux paramètres
       </Link>
@@ -34,12 +36,12 @@ export default function SettingsOffersPage() {
       </p>
       {current ? (
         <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-          Votre offre actuelle : <strong>{current.label}</strong>
+          Votre offre actuelle : <strong>{current.effectiveLabel ?? current.label}</strong>
         </p>
       ) : null}
-      <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
         {PLANS.map((plan) => {
-          const isCurrent = current?.planCode === plan.code;
+          const isCurrent = (current?.effectivePlanCode ?? current?.planCode) === plan.code;
           return (
             <article
               key={plan.code}
@@ -52,9 +54,9 @@ export default function SettingsOffersPage() {
               ) : null}
               <h2 className="text-base font-semibold">{plan.label}</h2>
               <p className="mt-2">
-                <span className="text-2xl font-bold tracking-tight">{plan.price === 0 ? "Gratuit" : formatCfa(plan.price)}</span>
+                <span className="text-2xl font-bold tracking-tight">{planPriceLabel(plan)}</span>
               </p>
-              <p className="text-xs text-slate-500">{plan.flat ? "par cabinet et par mois" : plan.price === 0 ? "14 jours, sans carte bancaire" : "par dossier et par mois"}</p>
+              <p className="text-xs text-slate-500">{plan.flat ? "par cabinet et par mois" : plan.free ? "pour toujours, 1 dossier" : plan.price === 0 ? "14 jours, sans carte bancaire" : "par dossier et par mois"}</p>
               <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">{plan.tagline}</p>
               <ul className="mt-4 flex flex-col gap-2 text-sm text-slate-700 dark:text-slate-200">
                 {plan.features.map((feature) => (
@@ -64,6 +66,7 @@ export default function SettingsOffersPage() {
                   </li>
                 ))}
               </ul>
+              {plan.note ? <p className="mt-4 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{plan.note}</p> : null}
             </article>
           );
         })}

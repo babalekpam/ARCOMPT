@@ -5,9 +5,11 @@ import {
   type AiProviderName, type ModelProvider, type ModelRequest, type ModelResponse,
 } from "@arcompt/ai-gateway";
 import { Ledger, PostgresStore } from "@arcompt/ledger";
+import { TreasuryService } from "@arcompt/treasury";
 import { createStorageFromEnv, type Storage } from "@arcompt/storage";
 import type { Sql } from "postgres";
 import { PgCallLogger } from "./call-log.js";
+import { maxPdfPagesFromEnv } from "./pdf.js";
 import { DocumentsService } from "./service.js";
 import { createScannerFromEnv, guardSimulatedDependency, maxDocumentBytesFromEnv, type AntivirusScanner } from "./security.js";
 import type { TenantContext } from "./types.js";
@@ -63,7 +65,8 @@ export interface DocumentsInfra {
   gateway: AiGateway;
   storage: Storage;
   scanner: AntivirusScanner;
-  supportsPdf: boolean;
+  /** Pages maximales d'un PDF lu par la capture (AI_PDF_MAX_PAGES, défaut 10). */
+  maxPdfPages: number;
   maxBytes: number;
   baseCurrency: string;
 }
@@ -114,7 +117,7 @@ export function createDocumentsInfraFromEnv(db: Sql, env: NodeJS.ProcessEnv = pr
     }),
     storage: createStorageFromEnv(env),
     scanner: createScannerFromEnv(env),
-    supportsPdf: env.AI_PDF_SUPPORT === "1" || env.AI_PDF_SUPPORT === "true",
+    maxPdfPages: maxPdfPagesFromEnv(env),
     maxBytes: maxDocumentBytesFromEnv(env),
     baseCurrency: env.DEFAULT_CURRENCY ?? "XOF",
   };
@@ -152,6 +155,11 @@ export function resetDocumentsInfra(): void {
 export function createDocumentsServiceFromEnv(db: Sql, ctx: TenantContext, env: NodeJS.ProcessEnv = process.env): DocumentsService {
   const infra = createDocumentsInfraFromEnv(db, env);
   const ledger = new Ledger(new PostgresStore(db, { userId: ctx.userId, ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}) }), { baseCurrency: infra.baseCurrency });
-  return new DocumentsService({ db, ctx, storage: infra.storage, gateway: infra.gateway, ledger, baseCurrency: infra.baseCurrency, supportsPdf: infra.supportsPdf, scanner: infra.scanner, maxBytes: infra.maxBytes });
+  // Le rapprochement d'une proposition MATCH validée passe par la trésorerie (mêmes contrôles que le rapprochement manuel).
+  const reconciler = new TreasuryService({ db, ledger, ctx: { tenantId: ctx.tenantId, userId: ctx.userId, ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}) } });
+  return new DocumentsService({
+    db, ctx, storage: infra.storage, gateway: infra.gateway, ledger, baseCurrency: infra.baseCurrency,
+    maxPdfPages: infra.maxPdfPages, reconciler, scanner: infra.scanner, maxBytes: infra.maxBytes,
+  });
 }
 

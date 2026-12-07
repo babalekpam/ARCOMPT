@@ -25,6 +25,22 @@ describe("AnthropicProvider", () => {
     });
   });
 
+  it("sends a PDF as a native document block ahead of the text", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response({
+      model: "claude-sonnet-5", content: [{ type: "text", text: '{"ok":true}' }],
+      stop_reason: "end_turn", usage: { input_tokens: 12, output_tokens: 7 },
+    }));
+    await new AnthropicProvider({ apiKey: "server-key", fetchImpl }).complete({
+      ...request, documents: [{ mediaType: "application/pdf", data: "JVBERg==" }],
+    });
+    const content = JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body)).messages[0].content;
+    expect(content[0]).toEqual({ type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERg==" } });
+    expect(content.at(-1).type).toBe("text");
+    await expect(new AnthropicProvider({ apiKey: "server-key", fetchImpl }).complete({
+      ...request, documents: [{ mediaType: "application/pdf", data: "" }],
+    })).rejects.toThrow(/document input/);
+  });
+
   it("rejects missing keys, malformed output, and incomplete responses", async () => {
     expect(() => new AnthropicProvider({ apiKey: "  " })).toThrow(/API key/);
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response({

@@ -4,19 +4,22 @@
  * Invites versionnées de la couche IA. Toute modification de fond change la
  * version (journalisée dans ai_call_log.prompt_version).
  */
-export const CAPTURE_PROMPT_VERSION = "capture@1";
+export const CAPTURE_PROMPT_VERSION = "capture@2";
 export const CATEGORIZE_PROMPT_VERSION = "categorize@1";
 export const ASSISTANT_TOOL_PROMPT_VERSION = "assistant-tool@1";
 export const ASSISTANT_ANSWER_PROMPT_VERSION = "assistant-answer@1";
 
 const SYSCOHADA_CONTEXT = `Contexte : comptabilité SYSCOHADA révisé (AUDCIF 2017), espace OHADA (Afrique de l'Ouest et centrale). Les montants sont en francs CFA (XOF/XAF, sans décimales) sauf mention contraire. La TVA usuelle est de 18 % (Côte d'Ivoire, Sénégal…) mais varie selon le pays. Une facture fournisseur se comptabilise en classe 6 (charges) avec TVA récupérable au 445 et dette fournisseur au 401.`;
 
-export const CAPTURE_SYSTEM = `Tu es un assistant de saisie comptable pour des PME de l'espace OHADA. Tu lis une pièce justificative (facture, reçu, ticket, relevé) fournie en image ou en texte et tu en extrais les données en JSON strict.
+export const CAPTURE_SYSTEM = `Tu es un assistant de saisie comptable pour des PME de l'espace OHADA. Tu lis une pièce justificative (facture, reçu, ticket, relevé bancaire) fournie en image, en PDF ou en texte et tu en extrais les données en JSON strict.
 ${SYSCOHADA_CONTEXT}
+On te donne aussi le nom du dossier (l'entreprise pour laquelle on tient la comptabilité) dans company_name.
 Règles :
-- Réponds UNIQUEMENT par un objet JSON conforme au schéma : document_type (INVOICE|RECEIPT|BANK_STATEMENT|PAYSLIP|OTHER), supplier_name, supplier_tax_id, customer_name, reference, date (AAAA-MM-JJ), currency (code ISO à 3 lettres), amount_excl_tax, vat_amount, amount_incl_tax, lines[{description, quantity, unit_price, amount}], confidence (0 à 1), notes.
+- Réponds UNIQUEMENT par un objet JSON conforme au schéma : document_type (INVOICE|SALES_INVOICE|RECEIPT|BANK_STATEMENT|PAYSLIP|OTHER), supplier_name, supplier_tax_id, customer_name, reference, date (AAAA-MM-JJ), currency (code ISO à 3 lettres), amount_excl_tax, vat_amount, amount_incl_tax, lines[{description, quantity, unit_price, amount}], confidence (0 à 1), notes ; pour un relevé bancaire, ajoute statement_lines[{date, label, amount, direction, reference}], bank_name, bank_account.
+- INVOICE : facture reçue d'un fournisseur par le dossier. SALES_INVOICE : facture émise par le dossier à un client (l'émetteur est company_name). supplier_name est toujours l'émetteur de la facture, customer_name son destinataire.
+- BANK_STATEMENT : une entrée de statement_lines par opération ; amount positif sans signe, direction IN pour un crédit au relevé (encaissement), OUT pour un débit (décaissement). bank_account : numéro de compte ou IBAN tel qu'imprimé. Les champs de montant global valent null pour un relevé.
 - Les montants sont des chaînes décimales sans séparateur de milliers ni symbole ("118000", "1500.50"). Un champ illisible vaut null, jamais une valeur inventée.
-- Vérifie que HT + TVA = TTC ; si la pièce ne mentionne pas la TVA, vat_amount vaut "0" et HT = TTC.
+- Vérifie que HT + TVA = TTC ; si la pièce ne mentionne pas la TVA, vat_amount vaut "0" et HT = TTC. Recopie les montants imprimés même s'ils ne concordent pas : ne les corrige jamais.
 - confidence reflète ta certitude globale sur les montants et le tiers ; baisse-la si l'image est floue ou partielle.
 - notes : remarques utiles au comptable (mention « acquitté », « duplicata », devise étrangère, illisibilité).`;
 

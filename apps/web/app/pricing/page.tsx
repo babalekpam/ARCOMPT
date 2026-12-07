@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PLANS, formatCfa } from "@/lib/plans";
+import { PLANS, planPriceLabel } from "@/lib/plans";
 import { getAuthContext } from "@/lib/auth";
 
 export const metadata: Metadata = {
-  title: "Tarifs — ARCOMPT",
+  title: "Tarifs | ARCOMPT",
   description:
     "Les offres ARCOMPT pour les PME et les cabinets d'expertise comptable de l'espace OHADA : comptabilité, facturation, paie et multi-dossiers, en francs CFA.",
 };
@@ -20,7 +20,7 @@ export default async function PricingPage() {
   }
   return (
     <main className="min-h-screen bg-[#F7F5F0] text-slate-900">
-      <div className="mx-auto w-full max-w-5xl px-6 py-12">
+      <div className="mx-auto w-full max-w-6xl px-6 py-12">
         {signedIn ? (
           <Link href="/dashboard" className="text-sm font-medium text-slate-600 underline-offset-4 hover:underline">
             ← Retour à l’application
@@ -32,11 +32,11 @@ export default async function PricingPage() {
         )}
         <h1 className="mt-8 text-3xl font-semibold tracking-tight">Des tarifs simples, en francs CFA</h1>
         <p className="mt-3 max-w-2xl leading-relaxed text-slate-600">
-          Un prix par dossier comptable et par mois pour les entreprises, un forfait unique pour les cabinets,
-          sans frais cachés. Les prix sont identiques en XOF et en XAF.
+          Une offre Gratuit pour démarrer, un prix par dossier comptable et par mois pour les entreprises,
+          un forfait unique pour les cabinets, sans frais cachés. Les prix sont identiques en XOF et en XAF.
           L’abonnement annuel fait bénéficier de deux mois offerts.
         </p>
-        <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
           {PLANS.map((plan) => (
             <article
               key={plan.code}
@@ -47,8 +47,9 @@ export default async function PricingPage() {
               ) : null}
               <h2 className="text-lg font-semibold">{plan.label}</h2>
               <p className="mt-3">
-                <span className="text-2xl font-bold tracking-tight">{plan.price === 0 ? "Gratuit" : formatCfa(plan.price)}</span>
+                <span className="text-2xl font-bold tracking-tight">{planPriceLabel(plan)}</span>
                 {plan.price > 0 ? <span className="mt-1 block text-xs text-slate-500">{plan.flat ? "par cabinet et par mois" : "par dossier et par mois"}</span> : null}
+                {plan.free ? <span className="mt-1 block text-xs text-slate-500">pour toujours, 1 dossier</span> : null}
               </p>
               <p className="mt-3 text-sm leading-relaxed text-slate-600">{plan.tagline}</p>
               <ul className="mt-5 flex-1 space-y-2 text-sm text-slate-700">
@@ -59,6 +60,7 @@ export default async function PricingPage() {
                   </li>
                 ))}
               </ul>
+              {plan.note ? <p className="mt-4 text-xs leading-relaxed text-slate-500">{plan.note}</p> : null}
               <Link
                 href="/sign-up"
                 className={`mt-6 rounded-xl px-4 py-2.5 text-center text-sm font-semibold ${plan.highlighted ? "bg-[#0E9F6E] text-white shadow-md hover:bg-[#0B7A55]" : "border border-[#D8D2C4] bg-white hover:bg-[#FAF8F2]"}`}
@@ -76,6 +78,8 @@ export default async function PricingPage() {
           <p>
             <strong className="text-slate-900">Changement d’offre :</strong> vous pouvez monter ou descendre d’offre à tout
             moment ; contactez-nous et nous appliquons le changement immédiatement, sans perte de données.
+            À la fin de l’essai ou d’un abonnement, votre organisation passe sur l’offre Gratuit : vos données restent
+            accessibles, rien n’est verrouillé ni supprimé.
           </p>
           <p>
             Une question, un besoin particulier (formation, reprise de données, volume important) ? Écrivez à{" "}

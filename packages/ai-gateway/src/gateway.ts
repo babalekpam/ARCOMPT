@@ -17,8 +17,13 @@ export interface ModelRequest {
   input: unknown;
   /** Images en base64 (capture de pièces). */
   images?: Array<{ mediaType: string; data: string }>;
+  /** Documents PDF en base64 (capture de pièces), transmis tels quels au fournisseur. */
+  documents?: Array<{ mediaType: "application/pdf"; data: string; filename?: string }>;
   maxTokens?: number;
 }
+
+/** Un PDF de plusieurs pages se lit plus lentement qu'une photo : délai plancher des appels avec document. */
+export const DOCUMENT_MIN_TIMEOUT_MS = 90_000;
 
 export interface ModelResponse {
   text: string;

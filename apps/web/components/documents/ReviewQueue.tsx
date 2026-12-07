@@ -55,10 +55,10 @@ export function ReviewQueue({ groups: initial, currency }: { groups: ReviewQueue
     try {
       if (action === "validate") {
         const r = await apiClient<DecisionResult>(`/proposals/${p.id}/validate`, { method: "POST" });
-        setNotice({ tone: "success", text: t("documents.review.validated", { number: r.entry.number ?? "?", journal: r.entry.journalCode }) });
+        setNotice({ tone: "success", text: r.entry ? t("documents.review.validated", { number: r.entry.number ?? "?", journal: r.entry.journalCode }) : t("documents.review.matched") });
       } else if (action === "correct") {
         const r = await apiClient<DecisionResult>(`/proposals/${p.id}/correct`, { method: "POST", body: { lines } });
-        setNotice({ tone: "success", text: t("documents.review.corrected", { number: r.entry.number ?? "?", journal: r.entry.journalCode }) });
+        setNotice({ tone: "success", text: t("documents.review.corrected", { number: r.entry?.number ?? "?", journal: r.entry?.journalCode ?? "" }) });
         setEditing(null);
       } else {
         await apiClient<ProposalRecord>(`/proposals/${p.id}/reject`, { method: "POST", body: reason.trim() ? { reason: reason.trim() } : {} });
@@ -158,9 +158,11 @@ export function ReviewQueue({ groups: initial, currency }: { groups: ReviewQueue
                         <Button size="sm" onClick={() => void decide(p, "validate")} disabled={busy !== null || p.route === "REJECTED"}>
                           {busy === p.id ? t("common.loading") : t("documents.review.validate")}
                         </Button>
-                        <Button size="sm" variant="secondary" onClick={() => setEditing(p.id)} disabled={busy !== null}>
-                          {t("documents.review.correct")}
-                        </Button>
+                        {p.kind !== "MATCH" ? (
+                          <Button size="sm" variant="secondary" onClick={() => setEditing(p.id)} disabled={busy !== null}>
+                            {t("documents.review.correct")}
+                          </Button>
+                        ) : null}
                         <Button size="sm" variant="danger" onClick={() => setRejecting(p)} disabled={busy !== null}>
                           {t("documents.review.reject")}
                         </Button>

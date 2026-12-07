@@ -9,9 +9,9 @@ import { int, isoOrNull, str, strOrNull, type Row } from "./sql.js";
  * subscription_plan (colonne features, migration 0037) et l'abonnement de
  * l'organisation (organization_subscription, repli : organization.plan).
  *
- * Règles de dégradation (jamais de verrouillage des données) :
- * - essai (TRIAL) expiré -> droits de l'offre ESSENTIEL, statut TRIAL_EXPIRED ;
- * - abonnement échu (ended_at dépassé) -> droits ESSENTIEL, statut ENDED.
+ * Règles de dégradation (jamais de verrouillage ni de suppression des données) :
+ * - essai (TRIAL) expiré sans offre payante -> droits de l'offre GRATUIT, statut TRIAL_EXPIRED ;
+ * - abonnement payant échu (ended_at dépassé) -> droits GRATUIT, statut ENDED.
  * Les compteurs (sièges, dossiers) ne bloquent que les AJOUTS, jamais l'existant.
  */
 export interface PlanFeatures {
@@ -19,6 +19,10 @@ export interface PlanFeatures {
   aiAssistant: boolean;
   whiteLabel: boolean;
   firmDashboard: boolean;
+  /** Facturation (ventes, achats, encaissements, relances). Absent du catalogue = inclus (offres historiques). */
+  invoicing: boolean;
+  /** Lecture automatique des pièces par l'IA (extraction et propositions). Absent = inclus. */
+  aiCapture: boolean;
   /** Sièges (membres distincts) par organisation ; null = illimité. */
   maxUsers: number | null;
   /** Dossiers par organisation ; null = illimité (facturation au dossier). */
@@ -34,6 +38,8 @@ export interface Entitlements {
   /** Offre dont les droits s'appliquent réellement (après dégradation). */
   effectivePlanCode: string;
   label: string;
+  /** Libellé de l'offre effective (« Gratuit » après dégradation, sinon = label). */
+  effectiveLabel: string;
   currency: string;
   pricePerDossier: string;
   features: PlanFeatures;
@@ -44,9 +50,12 @@ export interface Entitlements {
   status: "TRIAL" | "TRIAL_EXPIRED" | "ACTIVE" | "ENDED";
 }
 
+/** Offre gratuite : droits de repli quand le catalogue ne la contient pas encore. */
+export const FREE_PLAN_CODE = "GRATUIT";
+
 const FALLBACK_FEATURES: PlanFeatures = {
-  payroll: false, aiAssistant: false, whiteLabel: false, firmDashboard: false,
-  maxUsers: 1, maxDossiers: null, trialDays: null,
+  payroll: false, aiAssistant: false, whiteLabel: false, firmDashboard: false, invoicing: false, aiCapture: false,
+  maxUsers: 1, maxDossiers: 1, trialDays: null,
 };
 
 function parseFeatures(raw: unknown): PlanFeatures {
@@ -57,6 +66,9 @@ function parseFeatures(raw: unknown): PlanFeatures {
     aiAssistant: f.aiAssistant === true,
     whiteLabel: f.whiteLabel === true,
     firmDashboard: f.firmDashboard === true,
+    // Clés ajoutées en 0041 : absentes d'une offre historique, elles valent « inclus » (aucune régression).
+    invoicing: f.invoicing !== false,
+    aiCapture: f.aiCapture !== false,
     maxUsers: num(f.maxUsers),
     maxDossiers: num(f.maxDossiers),
     trialDays: num(f.trialDays),
@@ -98,18 +110,21 @@ export async function resolveEntitlements(tx: Sql, organizationId: string): Prom
   let features = row.plan_features ? parseFeatures(row.plan_features) : { ...FALLBACK_FEATURES };
   let quotas = parseQuotas(row.plan_quotas);
   let effectivePlanCode = planCode;
+  let effectiveLabel = strOrNull(row.plan_label) ?? planCode;
   let status: Entitlements["status"] = planCode === "TRIAL" ? "TRIAL" : "ACTIVE";
   let trialEndsAt: string | null = null;
 
-  const degradeToEssentiel = async () => {
-    const [ess] = (await tx`SELECT features, quotas FROM subscription_plan WHERE code = 'ESSENTIEL'`) as Row[];
-    if (ess) {
-      features = parseFeatures(ess.features);
-      quotas = parseQuotas(ess.quotas);
+  const degradeToFree = async () => {
+    const [free] = (await tx`SELECT label, features, quotas FROM subscription_plan WHERE code = ${FREE_PLAN_CODE}`) as Row[];
+    effectiveLabel = strOrNull(free?.label) ?? "Gratuit";
+    if (free) {
+      features = parseFeatures(free.features);
+      quotas = parseQuotas(free.quotas);
     } else {
       features = { ...FALLBACK_FEATURES };
+      quotas = {};
     }
-    effectivePlanCode = "ESSENTIEL";
+    effectivePlanCode = FREE_PLAN_CODE;
   };
 
   if (planCode === "TRIAL") {
@@ -119,14 +134,14 @@ export async function resolveEntitlements(tx: Sql, organizationId: string): Prom
       trialEndsAt = addDays(start, days);
       if (today() > trialEndsAt) {
         status = "TRIAL_EXPIRED";
-        await degradeToEssentiel();
+        await degradeToFree();
       }
     }
   }
   const endedAt = isoOrNull(row.sub_ended_at);
   if (status === "ACTIVE" && endedAt && today() > endedAt.slice(0, 10)) {
     status = "ENDED";
-    await degradeToEssentiel();
+    await degradeToFree();
   }
 
   return {
@@ -134,6 +149,7 @@ export async function resolveEntitlements(tx: Sql, organizationId: string): Prom
     planCode,
     effectivePlanCode,
     label: strOrNull(row.plan_label) ?? planCode,
+    effectiveLabel,
     currency: strOrNull(row.plan_currency) ?? "XOF",
     pricePerDossier: String(row.sub_price ?? row.plan_price ?? "0"),
     features,
@@ -175,7 +191,7 @@ export async function assertSeatAvailable(tx: Sql, organizationId: string): Prom
   if (used >= ent.features.maxUsers) {
     throw new PortalError(
       "PLAN_UPGRADE_REQUIRED",
-      `Votre offre ${ent.label} est limitée à ${ent.features.maxUsers} utilisateur(s) par organisation. Passez à une offre supérieure pour inviter d'autres membres.`,
+      `Votre offre ${ent.effectiveLabel} est limitée à ${ent.features.maxUsers} utilisateur(s) par organisation. Passez à une offre supérieure pour inviter d'autres membres.`,
       { feature: "seats", limit: ent.features.maxUsers, used, planCode: ent.planCode, effectivePlanCode: ent.effectivePlanCode },
     );
   }
@@ -188,7 +204,7 @@ export async function assertDossierSlotAvailable(tx: Sql, organizationId: string
   if (int(row?.n) >= ent.features.maxDossiers) {
     throw new PortalError(
       "PLAN_UPGRADE_REQUIRED",
-      `Votre offre ${ent.label} est limitée à ${ent.features.maxDossiers} dossier(s). Passez à une offre supérieure pour créer d'autres dossiers.`,
+      `Votre offre ${ent.effectiveLabel} est limitée à ${ent.features.maxDossiers} dossier(s). Passez à une offre supérieure pour créer d'autres dossiers.`,
       { feature: "dossiers", limit: ent.features.maxDossiers, planCode: ent.planCode, effectivePlanCode: ent.effectivePlanCode },
     );
   }
@@ -198,7 +214,7 @@ export function assertFeature(ent: Entitlements, feature: keyof PlanFeatures, la
   if (ent.features[feature]) return;
   throw new PortalError(
     "PLAN_UPGRADE_REQUIRED",
-    `${label} n'est pas inclus dans votre offre ${ent.label}. Passez à l'offre ${requiredPlan} pour l'activer.`,
+    `${label} n'est pas inclus dans votre offre ${ent.effectiveLabel}. Passez à l'offre ${requiredPlan} pour l'activer.`,
     { feature, planCode: ent.planCode, effectivePlanCode: ent.effectivePlanCode, requiredPlan },
   );
 }

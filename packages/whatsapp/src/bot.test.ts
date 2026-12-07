@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
 import { describe, expect, it } from "vitest";
 import type { ProposalRecord } from "@arcompt/documents";
-import { WhatsAppBot, ONBOARDING_TEXT, VERIFY_TEXT, type BotDocuments } from "./bot.js";
+import { WhatsAppBot, MANUAL_CAPTURE_TEXT, ONBOARDING_TEXT, VERIFY_TEXT, type BotDocuments } from "./bot.js";
 import { MemoryConversationStore } from "./conversation.js";
 import { MockProvider, type InboundMessage } from "./provider.js";
 
@@ -15,7 +15,7 @@ class FakeDocuments implements BotDocuments {
   private seq = 0;
   private proposals = new Map<string, ProposalRecord>();
 
-  private make(over: Partial<ProposalRecord>): ProposalRecord {
+  make(over: Partial<ProposalRecord>): ProposalRecord {
     const id = `p${++this.seq}`;
     const p: ProposalRecord = {
       id,
@@ -44,17 +44,21 @@ class FakeDocuments implements BotDocuments {
     this.calls.push(`upload:${input.bytes.length}`);
     return { document: { id: "doc1", filename: "facture.jpg" } as never, duplicate: input.bytes.length === 3 };
   }
+  extractError: { code: string; message: string } | null = null;
+  autoProposals: unknown[] | null = null;
   async extract(id: string) {
     this.calls.push(`extract:${id}`);
-    return { document: {} as never, extraction: null, issues: [], needsOcr: false };
+    if (this.extractError) throw Object.assign(new Error(this.extractError.message), this.extractError);
+    return { document: {} as never, extraction: null, issues: [] };
   }
-  async propose(id: string) {
+  async proposeAuto(id: string) {
     this.calls.push(`propose:${id}`);
-    return this.make({
+    if (this.autoProposals) return this.autoProposals as never;
+    return [this.make({
       documentId: id,
       extraction: { document_type: "INVOICE", supplier_name: "CIE", supplier_tax_id: null, customer_name: null, reference: "F-77", date: "2025-03-05", currency: "XOF", amount_excl_tax: "100000", vat_amount: "18000", amount_incl_tax: "118000", lines: [], confidence: 0.93, notes: null },
       proposal: { journal_code: "AC", date: "2025-03-05", label: "Facture CIE F-77", lines: [{ account_number: "6052", debit: "100000", account_label: "Fournitures non stockables – électricité" }, { account_number: "445", debit: "18000" }, { account_number: "401", credit: "118000", partner_id: "pp" }], confidence: 0.93, rationale: "", alternatives: [] },
-    });
+    })];
   }
   async proposeCashExpense(input: { amount: string; label: string; means: string }) {
     this.calls.push(`cash:${input.amount}:${input.label}:${input.means}`);
@@ -77,12 +81,12 @@ class FakeDocuments implements BotDocuments {
   }
 }
 
-function setup(verifiedAt: string | null = NOW.toISOString()) {
+function setup(verifiedAt: string | null = NOW.toISOString(), captureAllowed?: () => Promise<boolean>) {
   const provider = new MockProvider();
   const store = new MemoryConversationStore();
   store.link(PHONE, { tenantId: "t", userId: "u", conversationId: "c1", phone: PHONE, verifiedAt });
   const docs = new FakeDocuments();
-  const bot = new WhatsAppBot({ provider, store, documentsFor: () => docs, now: () => NOW });
+  const bot = new WhatsAppBot({ provider, store, documentsFor: () => docs, now: () => NOW, ...(captureAllowed ? { captureAllowed } : {}) });
   return { provider, store, docs, bot };
 }
 
@@ -112,6 +116,53 @@ describe("bot WhatsApp", () => {
     expect(store.states.get("c1")?.pendingProposalId).toBeUndefined();
     expect(store.messages.filter((m) => m.direction === "IN")).toHaveLength(2);
     expect(store.messages.filter((m) => m.direction === "OUT" && m.proposalId === "p1")).toHaveLength(2);
+  });
+
+  it("PDF reçu : lu comme une image, proposition présentée", async () => {
+    const { provider, docs, bot } = setup();
+    provider.media.set("pdf-1", { bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]), mimeType: "application/pdf" });
+    await bot.handle(msg({ type: "DOCUMENT", mediaId: "pdf-1", mimeType: "application/pdf", filename: "facture.pdf" }));
+    expect(docs.calls).toEqual(["upload:5", "extract:doc1", "propose:doc1"]);
+    expect(provider.last()?.buttons?.map((b) => b.title)).toEqual(["VALIDER", "CORRIGER", "REJETER"]);
+  });
+
+  it("PDF illisible ou trop long : motif renvoyé, aucune proposition", async () => {
+    const { provider, docs, bot } = setup();
+    docs.extractError = { code: "PDF_TOO_MANY_PAGES", message: "PDF de 14 pages : la lecture automatique est limitée à 10 pages" };
+    provider.media.set("pdf-2", { bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1]), mimeType: "application/pdf" });
+    await bot.handle(msg({ type: "DOCUMENT", mediaId: "pdf-2", mimeType: "application/pdf" }));
+    expect(docs.calls).toEqual(["upload:6", "extract:doc1"]);
+    expect(provider.last()?.text).toBe("PDF de 14 pages : la lecture automatique est limitée à 10 pages. La pièce reste enregistrée dans l'application.");
+  });
+
+  it("offre sans lecture automatique (Gratuit) : pièce enregistrée, aucun appel à l'extraction", async () => {
+    const { provider, docs, bot } = setup(NOW.toISOString(), async () => false);
+    provider.media.set("media-g", { bytes: new Uint8Array([1, 2, 3, 4, 5, 6, 7]), mimeType: "image/jpeg" });
+    await bot.handle(msg({ type: "IMAGE", mediaId: "media-g", mimeType: "image/jpeg" }));
+    expect(docs.calls).toEqual(["upload:7"]);
+    expect(provider.last()?.text).toBe(MANUAL_CAPTURE_TEXT);
+  });
+
+  it("relevé bancaire : un rapprochement résumé, ou renvoi vers l'application", async () => {
+    const { provider, docs, bot } = setup();
+    docs.autoProposals = [docs.make({
+      kind: "MATCH", documentId: "doc1",
+      proposal: {
+        journal_code: "BQ", date: "2025-03-11", label: "Rapprochement : VIR KONE", lines: [], confidence: 0.93, rationale: "", alternatives: [],
+        match: {
+          treasury_account_id: "ta", treasury_account_number: "521", statement_line: { date: "2025-03-11", label: "VIR KONE", amount: "118000", direction: "IN" },
+          signed_amount: "118000.0000", ledger_line_id: "l1", entry_id: "e1", entry_number: 4, entry_label: "Encaissement Koné", entry_date: "2025-03-10",
+          journal_code: "BQ", partner_name: null, score: 1, date_delta: 1, label_similarity: 0.8,
+        },
+      },
+    })];
+    provider.media.set("st-1", { bytes: new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9]), mimeType: "application/pdf" });
+    await bot.handle(msg({ type: "DOCUMENT", mediaId: "st-1", mimeType: "application/pdf" }));
+    expect(provider.last()?.text).toBe("Opération VIR KONE 118 000 FCFA du 11/03 → rapprochement avec écriture BQ n°4 (Encaissement Koné). Valider ?");
+    docs.autoProposals = [];
+    provider.media.set("st-2", { bytes: new Uint8Array([8, 8, 8, 8, 8, 8, 8, 8, 8]), mimeType: "application/pdf" });
+    await bot.handle(msg({ type: "DOCUMENT", mediaId: "st-2", mimeType: "application/pdf" }));
+    expect(provider.last()?.text).toMatch(/aucun rapprochement sûr/);
   });
 
   it("refuse la validation sans session authentifiée récente", async () => {

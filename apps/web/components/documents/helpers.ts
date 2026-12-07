@@ -11,7 +11,7 @@ import type { DocumentRecord, DocumentStatus, ProposalLine, ProposalRecord, Prop
 
 export const PROPOSAL_STATUSES: ProposalStatus[] = ["PENDING", "VALIDATED", "CORRECTED", "REJECTED"];
 export const ACCEPTED_MIME_PREFIXES = ["image/", "application/pdf"];
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
 export function documentStatusTone(status: DocumentStatus): BadgeTone {
   switch (status) {
@@ -20,7 +20,7 @@ export function documentStatusTone(status: DocumentStatus): BadgeTone {
     case "PROPOSED":
     case "EXTRACTED":
       return "info";
-    case "NEEDS_OCR":
+    case "EXTRACTION_FAILED":
       return "warning";
     case "REJECTED":
       return "danger";

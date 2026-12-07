@@ -6,6 +6,7 @@ import { apiClient } from "@/lib/api-client";
 
 interface EntitlementsView {
   label: string;
+  effectiveLabel?: string;
   planCode: string;
   features: { payroll: boolean };
 }
@@ -29,7 +30,7 @@ export default function PayrollLayout({ children }: { children: ReactNode }) {
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
           <h1 className="text-xl font-semibold">La paie n’est pas incluse dans votre offre</h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Votre organisation est sur l’offre <strong>{blockedBy.label}</strong>. Le module paie (salariés, bulletins,
+            Votre organisation est sur l’offre <strong>{blockedBy.effectiveLabel ?? blockedBy.label}</strong>. Le module paie (salariés, bulletins,
             cotisations et déclarations) fait partie de l’offre <strong>Pro</strong> et des offres supérieures.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">

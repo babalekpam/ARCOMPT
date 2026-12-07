@@ -50,7 +50,7 @@ describe("documents helpers", () => {
     expect(routeTone("ONE_TAP_VALIDATION")).toBe("success");
     expect(routeTone("REJECTED")).toBe("danger");
     expect(documentStatusTone("POSTED")).toBe("success");
-    expect(documentStatusTone("NEEDS_OCR")).toBe("warning");
+    expect(documentStatusTone("EXTRACTION_FAILED")).toBe("warning");
   });
 
   it("formate les tailles et filtre les fichiers acceptés", () => {

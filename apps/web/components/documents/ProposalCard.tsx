@@ -74,7 +74,14 @@ export function ProposalCard({ proposal, currency, actions, compact = false }: {
         {" · "}
         <span className="font-mono text-[10px]">{proposal.id}</span>
       </p>
-      <ProposalLinesTable lines={lines} currency={currency} />
+      {proposal.kind === "MATCH" && p.match ? (
+        <dl className="grid grid-cols-1 gap-1 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/60 sm:grid-cols-2">
+          <div><dt className="text-slate-500">{t("documents.matching.statementLine")}</dt><dd>{formatDate(locale, p.match.statement_line.date)} · {p.match.statement_line.label} · <Money value={p.match.signed_amount} currency={currency} showCurrency /></dd></div>
+          <div><dt className="text-slate-500">{t("documents.matching.entry")}</dt><dd><span className="font-mono">{p.match.journal_code} n° {p.match.entry_number ?? "?"}</span> · {formatDate(locale, p.match.entry_date)} · {p.match.entry_label}{p.match.partner_name ? ` (${p.match.partner_name})` : ""}</dd></div>
+        </dl>
+      ) : (
+        <ProposalLinesTable lines={lines} currency={currency} />
+      )}
       {!compact && p.rationale ? <p className="mt-2 text-xs text-slate-600 dark:text-slate-300"><span className="font-medium">{t("documents.proposal.rationale")} :</span> {p.rationale}</p> : null}
       {proposal.guardIssues.length > 0 ? (
         <ul className="mt-2 space-y-1">

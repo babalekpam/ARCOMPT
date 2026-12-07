@@ -11,9 +11,11 @@ import { parseTextCommand, parseTextCommandWithLlm, type TextCommand } from "./t
 export interface BotDocuments {
   upload(input: UploadInput): Promise<{ document: DocumentRecord; duplicate: boolean }>;
   extract(documentId: string): Promise<ExtractResult>;
-  propose(documentId: string): Promise<ProposalRecord>;
+  /** Écriture pour une facture ou un reçu ; rapprochements (MATCH) pour un relevé bancaire. */
+  proposeAuto(documentId: string): Promise<ProposalRecord[]>;
   proposeCashExpense(input: CashExpenseInput): Promise<ProposalRecord>;
-  validate(proposalId: string): Promise<{ proposal: ProposalRecord; entry: JournalEntry }>;
+  /** `entry` vaut null pour un rapprochement (aucune écriture nouvelle). */
+  validate(proposalId: string): Promise<{ proposal: ProposalRecord; entry: JournalEntry | null }>;
   correct(proposalId: string, lines: ProposalLine[]): Promise<{ proposal: ProposalRecord; entry: JournalEntry }>;
   reject(proposalId: string, reason?: string): Promise<ProposalRecord>;
   getProposal(proposalId: string): Promise<ProposalRecord>;
@@ -23,6 +25,8 @@ export interface WhatsAppBotOptions {
   provider: WhatsAppProvider;
   store: ConversationStore;
   documentsFor: (ctx: TenantCtx) => BotDocuments;
+  /** L'offre du dossier inclut-elle la lecture automatique des pièces ? Absent = oui. */
+  captureAllowed?: (ctx: TenantCtx) => Promise<boolean>;
   /** Passerelle IA pour comprendre les textes que les regex ne couvrent pas. */
   gateway?: AiGateway;
   baseCurrency?: string;
@@ -37,6 +41,9 @@ export interface WhatsAppBotOptions {
 export const ONBOARDING_TEXT =
   "Bonjour ! Ce numéro n'est pas encore relié à un dossier ARCOMPT. Connectez-vous à l'application, ouvrez Paramètres → WhatsApp et enregistrez ce numéro. Vous pourrez ensuite m'envoyer vos factures en photo ou des messages comme « j'ai payé 50 000 de carburant en espèces ».";
 export const VERIFY_TEXT = "Pour valider une écriture depuis WhatsApp, confirmez d'abord votre identité en vous connectant à l'application ARCOMPT (session de moins de 24 h). La proposition reste en attente dans la file de revue.";
+export const MANUAL_CAPTURE_TEXT = "Pièce bien reçue et enregistrée dans votre dossier. La lecture automatique est incluse dans les offres payantes : vous pouvez la saisir depuis l'application.";
+/** Échecs de lecture déjà enregistrés sur la pièce : le motif est renvoyé tel quel à l'utilisateur. */
+const CAPTURE_FAILURE_CODES = new Set(["PDF_UNREADABLE", "PDF_TOO_MANY_PAGES", "EXTRACTION_FAILED"]);
 export const HELP_TEXT = "Je n'ai pas compris. Envoyez la photo d'une facture ou un message comme « j'ai payé 50 000 de carburant en espèces » (moyen : espèces, banque, mobile money).";
 
 /**
@@ -110,13 +117,28 @@ export class WhatsAppBot {
       await this.reply(r, ctx, `Cette pièce a déjà été reçue (${document.filename ?? document.id.slice(0, 8)}). Aucune nouvelle écriture proposée.`);
       return;
     }
-    const extraction = await docs.extract(document.id);
-    if (extraction.needsOcr) {
-      await this.reply(r, ctx, "Ce PDF ne peut pas être lu automatiquement pour l'instant : il est enregistré et sera traité depuis l'application.");
+    if (this.opts.captureAllowed && !(await this.opts.captureAllowed(ctx).catch(() => true))) {
+      await this.reply(r, ctx, MANUAL_CAPTURE_TEXT);
       return;
     }
-    const proposal = await docs.propose(document.id);
-    await this.presentProposal(r, ctx, proposal, state);
+    try {
+      await docs.extract(document.id);
+    } catch (e) {
+      const err = e as { code?: string; message?: string };
+      if (err.code && CAPTURE_FAILURE_CODES.has(err.code)) {
+        await this.reply(r, ctx, `${err.message ?? "Lecture impossible"}. La pièce reste enregistrée dans l'application.`);
+        return;
+      }
+      throw e;
+    }
+    const proposals = await docs.proposeAuto(document.id);
+    if (proposals.length === 1) {
+      await this.presentProposal(r, ctx, proposals[0]!, state);
+      return;
+    }
+    await this.reply(r, ctx, proposals.length === 0
+      ? "Relevé enregistré : aucun rapprochement sûr trouvé. Rapprochez les opérations depuis l'application."
+      : `Relevé enregistré : ${proposals.length} rapprochements proposés. Validez-les depuis la file de revue de l'application.`);
   }
 
   private async presentProposal(r: ResolvedPhone, ctx: TenantCtx, p: ProposalRecord, state: ConversationState): Promise<void> {
@@ -150,7 +172,7 @@ export class WhatsAppBot {
         return;
       }
       const { entry } = await docs.validate(proposalId);
-      await this.reply(r, ctx, `Écriture ${entry.journalCode} n°${entry.number} comptabilisée (${entry.date}). Merci !`, undefined, proposalId);
+      await this.reply(r, ctx, entry ? `Écriture ${entry.journalCode} n°${entry.number} comptabilisée (${entry.date}). Merci !` : "Rapprochement bancaire validé. Merci !", undefined, proposalId);
       await this.opts.store.saveState(ctx, r.conversationId, clearPending(state));
       return;
     }
@@ -217,11 +239,17 @@ export class WhatsAppBot {
   /** « Facture CIE 118 000 FCFA du 05/03 → 6052 Fournitures non stockables – électricité. » */
   summarize(p: ProposalRecord): string {
     const x = p.extraction;
+    const m = p.proposal.match;
+    if (m) {
+      const entry = m.entry_number !== null ? `écriture ${m.journal_code} n°${m.entry_number}` : `écriture ${m.journal_code}`;
+      return `Opération ${m.statement_line.label} ${formatAmount(Money.parse(m.signed_amount).abs(), this.currency)} du ${formatDay(m.statement_line.date)} → rapprochement avec ${entry} (${m.entry_label}).`;
+    }
     const expense = p.proposal.lines.find((l) => /^[67]/.test(l.account_number));
     const ttc = x?.amount_incl_tax ? Money.parse(x.amount_incl_tax) : totalDebit(p.proposal.lines);
     const date = formatDay(p.proposal.date);
-    const who = x?.supplier_name ?? p.proposal.label;
-    const kind = x?.document_type === "RECEIPT" || p.documentId === null ? "Dépense" : "Facture";
+    const sale = x?.document_type === "SALES_INVOICE";
+    const who = (sale ? x?.customer_name : x?.supplier_name) ?? p.proposal.label;
+    const kind = x?.document_type === "RECEIPT" || p.documentId === null ? "Dépense" : sale ? "Facture de vente" : "Facture";
     const account = expense ? `${expense.account_number}${expense.account_label ? ` ${expense.account_label}` : ""}` : "compte à préciser";
     return `${kind} ${who} ${formatAmount(ttc, this.currency)} du ${date} → ${account}.`;
   }
