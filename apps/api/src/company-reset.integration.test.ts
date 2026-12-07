@@ -50,16 +50,17 @@ beforeAll(async () => {
   otherTenantId = (await seedCompany(db, { organizationId: orgId, name: "Voisin Reset", countryCode: "CI", currency: "XOF", packVersion: "ci@2025.1", fiscalYear })).companyId;
 
   // Données métier dans les deux dossiers : un tiers et une écriture chacun.
+  // Le dossier réinitialisé n'a qu'un brouillon ; le voisin a une écriture
+  // validée (indélébile), qui interdit sa réinitialisation (option A, 0040).
   for (const t of [tenantId, otherTenantId]) {
     await withTenant(db, { tenantId: t, organizationId: orgId }, async (tx) => {
       await tx`INSERT INTO partner (tenant_id, type, name, collective_account) VALUES (${t}, 'CUSTOMER', 'Client Test', '411')`;
     });
     const ledger = new Ledger(new PostgresStore(appDb, { userId, organizationId: orgId }), { baseCurrency: "XOF" });
-    await ledger.post(
-      { tenantId: t, userId },
-      { journalCode: "VT", date: "2025-03-03", label: "Vente test", source: "MANUAL",
-        lines: [{ accountNumber: "521", debit: "1000" }, { accountNumber: "706", credit: "1000" }] },
-    );
+    const entry = { journalCode: "VT", date: "2025-03-03", label: "Vente test", source: "MANUAL" as const,
+      lines: [{ accountNumber: "521", debit: "1000" }, { accountNumber: "706", credit: "1000" }] };
+    if (t === tenantId) await ledger.createDraft({ tenantId: t, userId }, entry);
+    else await ledger.post({ tenantId: t, userId }, entry);
   }
 
   app = createApp({
@@ -139,6 +140,42 @@ run("Zone sensible — réinitialisation du dossier", () => {
     expect(res.status).toBe(400);
     const [row] = await db`SELECT count(*)::int AS n FROM partner WHERE tenant_id = ${tenantId}`;
     expect(row!.n).toBe(1);
+  });
+
+  it("refuse la réinitialisation d'un dossier qui contient une écriture validée, sans rien supprimer", async () => {
+    const res = await app.request("/v1/company/reset-data", {
+      method: "POST",
+      headers: headers(otherTenantId),
+      body: JSON.stringify({ confirmName: "Voisin Reset" }),
+    });
+    expect(res.status).toBe(409);
+    const out = await json(res);
+    expect(out.code).toBe("VALIDATED_ENTRIES");
+    expect(out.validatedEntries).toBe(1);
+    const [counts] = await db`SELECT
+      (SELECT count(*)::int FROM partner WHERE tenant_id = ${otherTenantId}) AS partners,
+      (SELECT count(*)::int FROM journal_entry WHERE tenant_id = ${otherTenantId}) AS entries,
+      (SELECT count(*)::int FROM account_balance WHERE tenant_id = ${otherTenantId}) AS balances,
+      (SELECT count(*)::int FROM audit_log WHERE tenant_id = ${otherTenantId} AND action = 'company.reset_data') AS audits`;
+    expect(counts).toMatchObject({ partners: 1, entries: 1, audits: 0 });
+    expect(counts!.balances).toBeGreaterThan(0);
+  });
+
+  it("le rôle applicatif ne peut toujours pas supprimer account_balance directement ; la fonction est réservée à lui", async () => {
+    await expect(withTenant(appDb, { tenantId: otherTenantId, organizationId: orgId }, (tx) =>
+      tx`DELETE FROM account_balance WHERE tenant_id = ${otherTenantId}`)).rejects.toThrow(/permission denied/);
+    const [acl] = await db`SELECT
+      has_function_privilege('arcompt_app', 'company_reset_data()', 'EXECUTE') AS app,
+      EXISTS (SELECT 1 FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+              WHERE p.proname = 'company_reset_data' AND a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public,
+      (SELECT prosecdef FROM pg_proc WHERE proname = 'company_reset_data') AS definer,
+      (SELECT proconfig FROM pg_proc WHERE proname = 'company_reset_data') AS config`;
+    expect(acl).toMatchObject({ app: true, public: false, definer: true });
+    expect(acl!.config).toContain("search_path=pg_catalog, public, pg_temp");
+    const [grants] = await db`SELECT
+      has_table_privilege('arcompt_app', 'account_balance', 'DELETE') AS balance,
+      has_table_privilege('arcompt_app', 'ledger_anchor', 'DELETE') AS anchor`;
+    expect(grants).toMatchObject({ balance: false, anchor: false });
   });
 
   it("supprime les données métier, conserve la structure et journalise", async () => {

@@ -8,24 +8,11 @@ export type CompanyRouteDeps = { db?: Sql };
 const MAX_LOGO = 2 * 1024 * 1024;
 const OK_MIME = new Set(["image/png","image/jpeg","image/webp","image/gif"]);
 /**
- * Tables métier effacées par la réinitialisation, dans l'ordre des
- * dépendances FK (les tables référencées sont vidées après leurs
- * référentes). La structure n'y figure pas : account, journal,
- * fiscal_year, period, treasury_account, company, company_member,
- * audit_log et les référentiels sont conservés.
+ * Les suppressions de la réinitialisation sont faites par la fonction SQL
+ * company_reset_data() (migration 0040, SECURITY DEFINER) : elle agit sur le
+ * dossier du contexte RLS, refuse si une écriture validée existe et conserve
+ * la structure (plan de comptes, journaux, exercices, profil, membres).
  */
-const RESET_TABLES = [
-  "account_balance", "ai_proposal", "asset_depreciation", "bank_transaction",
-  "cash_count", "categorization_memory", "company_comment", "dunning",
-  "dunning_log", "filing", "fiscal_year_workflow", "missing_document_request",
-  "payment_allocation", "payment_link", "payroll_declaration", "payslip",
-  "purchase_document_line", "reconciliation_line", "sales_document_line",
-  "stock_closing_line", "stock_count_line", "stock_movement", "tax_return",
-  "bank_statement", "employee", "fixed_asset", "journal_line", "payment",
-  "payroll_run", "purchase_document", "reconciliation", "sales_document",
-  "stock_article", "stock_closing", "document", "partner", "product",
-  "stock_count", "journal_entry",
-] as const;
 
 /** Compteurs présentés avant confirmation dans la Zone sensible. */
 const RESET_COUNT_QUERIES = {
@@ -127,11 +114,14 @@ export function companyRoutes(deps: CompanyRouteDeps) {
       if (normalizeName(confirmName) !== normalizeName(String(company.name))) {
         return { status: 400 as const, payload: { error: "confirmation incorrecte : saisissez le nom exact du dossier" } };
       }
-      const removed: Record<string, number> = {};
-      for (const table of RESET_TABLES) {
-        const res = await tx.unsafe(`delete from ${table} where tenant_id = $1`, [t]);
-        removed[table] = res.count ?? 0;
+      const [reset] = await tx`select company_reset_data() as result`;
+      const outcome = (reset?.result ?? {}) as { ok?: boolean; validatedEntries?: number; removed?: Record<string, number> };
+      if (outcome.ok !== true) {
+        const n = Number(outcome.validatedEntries ?? 0);
+        return { status: 409 as const, payload: { error: `réinitialisation impossible : le dossier contient ${n} écriture(s) validée(s). Contrepassez-les avant de réinitialiser.`, code: "VALIDATED_ENTRIES", validatedEntries: n } };
       }
+      const removed: Record<string, number> = {};
+      for (const [table, n] of Object.entries(outcome.removed ?? {})) removed[table] = Number(n);
       await tx`
         INSERT INTO audit_log (tenant_id, user_id, action, entity, entity_id, after, at)
         VALUES (${t}, ${auth?.userId ?? null}, 'company.reset_data', 'company', ${t}, ${tx.json(removed)}, ${new Date().toISOString()})`;

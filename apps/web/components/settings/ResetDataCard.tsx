@@ -75,7 +75,7 @@ export function ResetDataCard() {
     } finally { setBusy(false); }
   }
 
-  const isError = /échec|erreur|incorrecte/i.test(msg);
+  const isError = /échec|erreur|incorrecte|impossible/i.test(msg);
 
   return (
     <Card>
