@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "ARCOMPT",
+    "slug": "arcompt",
+    "scheme": "arcompt",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F8FAFC",
+    "ios": {
+      "bundleIdentifier": "com.arcompt.mobile",
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "fr",
+        "CFBundleLocalizations": ["fr", "en"]
+      }
+    },
+    "android": {
+      "package": "com.arcompt.mobile",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.ACCESS_MEDIA_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "@clerk/expo",
+      "expo-secure-store",
+      "expo-web-browser",
+      "expo-localization",
+      "expo-dev-client",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ARCOMPT utilise la caméra pour photographier vos factures, reçus et bordereaux.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ARCOMPT lit la photo que vous choisissez pour l'envoyer comme pièce comptable. Rien n'est enregistré dans votre photothèque.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}
