@@ -240,8 +240,11 @@ run("factures de vente", () => {
   it("données PDF : dossier, tiers, récapitulatif TVA, certification", async () => {
     const { invoicing } = services(ctxA);
     const inv = await invoicing.issue((await invoicing.createDraft(invoiceInput())).id);
+    // E-mail du profil (migration 0044) : il doit remonter dans les données PDF.
+    await db`UPDATE company SET email = 'contact@a.ci' WHERE id = ${tenantA}`;
     const pdf = await invoicing.getPdfData(inv.id);
     expect(pdf.company.name).toBe("A");
+    expect(pdf.company.email).toBe("contact@a.ci");
     expect(pdf.partner.name).toBe("Client Alpha");
     expect(pdf.vatSummary.map((v) => v.vatCode)).toEqual(["TVA18", "EXO"]);
     expect(pdf.certification?.reference).toBe(inv.certification?.reference);

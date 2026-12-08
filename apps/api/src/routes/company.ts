@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { Sql } from "postgres";
-import { withTenant } from "@arcompt/db";
+import { decryptTaxIds, encryptTaxIds, existingTenantCipherIn, tenantCipherIn, withTenant } from "@arcompt/db";
+import { loadPack } from "@arcompt/country-packs";
 import { createStorageFromEnv } from "@arcompt/storage";
 import { requireRole } from "../auth.js";
 
@@ -43,11 +44,22 @@ export function companyRoutes(deps: CompanyRouteDeps) {
   app.get("/profile", async (c) => {
     if (!deps.db) return c.json({ error: "indisponible" }, 503);
     const t = tid(c); if (!t) return c.json({ error: "non connecte" }, 401);
-    const rows = await withTenant(deps.db, tctx(c), async (tx: Sql) => tx`select id, name, country_code, currency, address, city, phone, logo_key, logo_mime from company where id = ${t} limit 1`);
-    const r = rows[0]; if (!r) return c.json({ error: "introuvable" }, 404);
+    const data = await withTenant(deps.db, tctx(c), async (tx: Sql) => {
+      const rows = await tx`select id, name, country_code, currency, address, city, phone, email, tax_ids, tax_ids_enc, logo_key, logo_mime from company where id = ${t} limit 1`;
+      const r = rows[0]; if (!r) return null;
+      // Identifiants fiscaux chiffrés au repos : déchiffrés pour l'affichage du profil.
+      const cipher = r.tax_ids_enc ? await existingTenantCipherIn(tx, t) : null;
+      const taxIds = decryptTaxIds(cipher, r.tax_ids_enc as string | null, r.tax_ids as Record<string, unknown> | null);
+      return { r, taxIds };
+    });
+    if (!data) return c.json({ error: "introuvable" }, 404);
+    const { r, taxIds } = data;
     let logoDataUri: string | null = null;
     if (r.logo_key && r.logo_mime) { try { const s = createStorageFromEnv(); const b = await s.get(r.logo_key); if (b) logoDataUri = "data:" + r.logo_mime + ";base64," + Buffer.from(b.bytes).toString("base64"); } catch { /* logo illisible : profil renvoyé sans logo */ } }
-    return c.json({ profile: { id: r.id, name: r.name, countryCode: r.country_code, currency: r.currency, address: r.address ?? null, city: r.city ?? null, phone: r.phone ?? null, logoDataUri } });
+    // Les identifiants attendus pour le pays du dossier (libellés du pack).
+    let taxIdFields: { code: string; label: string }[] = [];
+    try { taxIdFields = loadPack(String(r.country_code).toLowerCase()).identity.tax_ids.map((x) => ({ code: x.code, label: x.label })); } catch { /* pack inconnu : le formulaire retombe sur les clés existantes */ }
+    return c.json({ profile: { id: r.id, name: r.name, countryCode: r.country_code, currency: r.currency, address: r.address ?? null, city: r.city ?? null, phone: r.phone ?? null, email: r.email ?? null, taxIds, taxIdFields, logoDataUri } });
   });
   app.patch("/profile", async (c) => {
     if (!deps.db) return c.json({ error: "indisponible" }, 503);
@@ -57,9 +69,26 @@ export function companyRoutes(deps: CompanyRouteDeps) {
     const city = typeof body.city === "string" ? body.city.trim().slice(0,120) : "";
     const phone = typeof body.phone === "string" ? body.phone.trim().slice(0,40) : "";
     const name = typeof body.name === "string" ? body.name.trim().slice(0,200) : "";
+    const email = typeof body.email === "string" ? body.email.trim().slice(0,200) : "";
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return c.json({ error: "email invalide" }, 400);
+    // Identifiants fiscaux : objet { CODE: valeur } ; une valeur vide retire
+    // l'identifiant. Absent du corps = inchangés (chemin chiffré, séparé).
+    const taxIdsInput = body.taxIds && typeof body.taxIds === "object" && !Array.isArray(body.taxIds) ? (body.taxIds as Record<string, unknown>) : null;
     await withTenant(deps.db, tctx(c), async (tx: Sql) => {
-      if (name) await tx`update company set address = ${address||null}, city = ${city||null}, phone = ${phone||null}, name = ${name} where id = ${t}`;
-      else await tx`update company set address = ${address||null}, city = ${city||null}, phone = ${phone||null} where id = ${t}`;
+      if (name) await tx`update company set address = ${address||null}, city = ${city||null}, phone = ${phone||null}, email = ${email||null}, name = ${name} where id = ${t}`;
+      else await tx`update company set address = ${address||null}, city = ${city||null}, phone = ${phone||null}, email = ${email||null} where id = ${t}`;
+      if (taxIdsInput) {
+        const cipher = await tenantCipherIn(tx, t);
+        const [cur] = await tx`select tax_ids, tax_ids_enc from company where id = ${t}`;
+        const merged: Record<string, string> = { ...decryptTaxIds(cipher, cur?.tax_ids_enc as string | null, cur?.tax_ids as Record<string, unknown> | null) };
+        for (const [k, v] of Object.entries(taxIdsInput)) {
+          const code = k.trim().slice(0, 20);
+          if (!code) continue;
+          const value = typeof v === "string" ? v.trim().slice(0, 80) : "";
+          if (value) merged[code] = value; else delete merged[code];
+        }
+        await tx`update company set tax_ids = '{}'::jsonb, tax_ids_enc = ${encryptTaxIds(cipher, merged)} where id = ${t}`;
+      }
     });
     return c.json({ ok: true });
   });
