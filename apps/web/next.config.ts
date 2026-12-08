@@ -6,8 +6,42 @@ import { clerkProxyUrl, parseClerkHosting } from "./lib/clerk-hosting";
 const clerkHosting = parseClerkHosting(process.env.CLERK_HOSTING);
 const resolvedClerkProxyUrl = clerkProxyUrl(process.env);
 
+/**
+ * En-têtes de sécurité du front (miroir de ceux de l'API, security.ts).
+ * La CSP autorise explicitement les origines Clerk (clerk.arcompt.com,
+ * images img.clerk.com) et Cloudflare Turnstile (challenges.cloudflare.com),
+ * sans quoi l'authentification et le contrôle anti-robot cassent.
+ */
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://clerk.arcompt.com https://challenges.cloudflare.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://clerk.arcompt.com https://img.clerk.com",
+  "font-src 'self' data:",
+  "connect-src 'self' https://clerk.arcompt.com https://api.arcompt.com https://challenges.cloudflare.com",
+  "frame-src 'self' https://clerk.arcompt.com https://challenges.cloudflare.com",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
+
+const SECURITY_HEADERS = [
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "geolocation=(), microphone=(), payment=()" },
+];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+  },
   // Replit's VM starts this app with `next start` from the workspace. Keep
   // Next's standard build output so that runtime and /_next/static agree.
   // PWA : manifeste (app/manifest.ts), service worker (public/sw.js), page hors

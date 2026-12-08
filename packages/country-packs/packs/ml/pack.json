@@ -124,6 +124,14 @@
       "tva_collectee",
       "tva_deductible"
     ],
+    "accounts": {
+      "socialBody": "4311",
+      "incomeTax": "4471"
+    },
+    "contributionAccounts": {
+      "inps": "4311",
+      "amo": "4312"
+    },
     "rules": [
       {
         "id": "payroll.inps.employee_rate",

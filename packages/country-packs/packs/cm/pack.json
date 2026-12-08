@@ -125,6 +125,15 @@
       "tva_collectee",
       "tva_deductible"
     ],
+    "accounts": {
+      "socialBody": "4311",
+      "incomeTax": "4471"
+    },
+    "contributionAccounts": {
+      "cnps": "4311",
+      "cfc": "4473",
+      "fne": "4473"
+    },
     "rules": [
       {
         "id": "payroll.cnps.employee_rate",

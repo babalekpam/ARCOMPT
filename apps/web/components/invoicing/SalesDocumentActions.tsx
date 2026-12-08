@@ -85,7 +85,10 @@ export function SalesDocumentActions({ doc, certifiedSystem, suggestedDunningLev
       router.refresh();
     } catch (e) {
       if (e instanceof ApiError && (e.code === "CERTIFICATION_REQUIRED" || e.code === "CERTIFICATION_FAILED")) {
-        setError({ text: `${t(e.code === "CERTIFICATION_REQUIRED" ? "invoicing.actions.certificationRequired" : "invoicing.actions.certificationFailed", { system: certifiedSystem ?? "?" })} — ${e.message}`, certification: true });
+        // Message client uniquement : le détail technique de l'API (nom du
+        // connecteur, variable d'environnement) ne doit jamais atteindre
+        // l'utilisateur final ; il reste côté serveur (journal, audit).
+        setError({ text: t(e.code === "CERTIFICATION_REQUIRED" ? "invoicing.actions.certificationRequired" : "invoicing.actions.certificationFailed", { system: certifiedSystem ?? "?" }), certification: true });
       } else setError({ text: errorMessage(e) });
     } finally {
       setBusy(false);

@@ -94,7 +94,7 @@
   "invoicing.actions.provider": "Opérateur",
   "invoicing.actions.linkCreated": "Lien créé :",
   "invoicing.actions.certificationHint": "Le pack exige la certification ({system}) à l'émission des factures.",
-  "invoicing.actions.certificationRequired": "Certification requise ({system}) : aucun connecteur n'est configuré, la facture ne peut pas être émise. Configurez CERTIFICATION_CONNECTOR sur l'API ou contactez votre administrateur.",
+  "invoicing.actions.certificationRequired": "Certification requise ({system}) : la certification électronique des factures n'est pas encore active pour votre dossier. La facture reste en brouillon et pourra être émise dès l'activation de la certification. Aucune action de votre part n'est requise.",
   "invoicing.actions.certificationFailed": "La certification ({system}) a échoué ; le document reste en brouillon.",
   "invoicing.payments.pageTitle": "Règlements",
   "invoicing.payments.pageSubtitle": "Encaissements et décaissements, approbation à quatre yeux, balances âgées et relances.",

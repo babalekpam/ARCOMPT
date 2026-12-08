@@ -472,7 +472,8 @@ export class PayrollService {
    * du mois (ou de la date fournie) :
    *   D 661 brut, D 664 charges patronales
    *   C 422 net à payer par salarié, C 421 acomptes par salarié,
-   *   C 431 cotisations (salariales + patronales) par organisme, C 447 impôt retenu.
+   *   C 431x cotisations (salariales + patronales) par organisme, C 447x impôt
+   *   retenu — comptes résolus depuis le schéma courant du pack (4311/4471…).
    */
   async validateRun(id: Id, opts: { date?: string } = {}): Promise<{ run: PayrollRun; entryId: Id }> {
     const run = await this.getRun(id);
@@ -496,13 +497,19 @@ export class PayrollService {
       push({ accountNumber: scheme.accounts.advances, credit: p.advance, partnerId: e.partnerId, label: `Acompte ${e.matricule}` });
     }
     // Cotisations : une ligne par organisme (compte + identifiant), parts salariale et patronale confondues.
+    // Le compte est relu dans le schéma courant, pas dans le bulletin : les
+    // lignes stockées au calcul figent le compte d'alors, et un cycle calculé
+    // avant un changement de correspondance (ex. 431 → 4311 quand le pack a
+    // ajouté ses sous-comptes) doit rester validable sans recalcul imposé.
+    const contributionAccount = new Map(scheme.contributions.map((c) => [c.id, c.account]));
     const byBody = new Map<string, { account: string; label: string; amount: Money }>();
     let incomeTax = Money.zero();
     for (const p of payslips) {
       for (const l of p.lines) {
         if (l.kind === "CONTRIBUTION") {
-          const key = `${l.account}|${l.id}`;
-          const cur = byBody.get(key) ?? { account: l.account, label: `Cotisations ${l.label}`, amount: Money.zero() };
+          const account = contributionAccount.get(l.id) ?? l.account;
+          const key = `${account}|${l.id}`;
+          const cur = byBody.get(key) ?? { account, label: `Cotisations ${l.label}`, amount: Money.zero() };
           cur.amount = cur.amount.add(Money.parse(l.employee_amount)).add(Money.parse(l.employer_amount));
           byBody.set(key, cur);
         } else if (l.kind === "TAX") {

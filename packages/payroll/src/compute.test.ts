@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: © ARGILETTE LLC — ARCOMPT, plateforme comptable OHADA (arcompt.com)
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
 import { describe, expect, it } from "vitest";
-import { CountryPackSchema, loadPack } from "@arcompt/country-packs";
+import { CountryPackSchema, listPackCodes, loadPack } from "@arcompt/country-packs";
+import { SYSCOHADA_CHART, resolveChart } from "@arcompt/db";
 import { computePayslip, lastDayOfMonth, periodLabel } from "./compute.js";
 import { PayrollError } from "./errors.js";
 import { derivePayrollScheme } from "./scheme.js";
@@ -25,17 +26,44 @@ describe("derivePayrollScheme — découverte par convention", () => {
       baseRuleId: "payroll.cnps.base",
       employeeRateRuleId: "payroll.cnps.retraite.employee_rate",
       employerRateRuleId: "payroll.cnps.retraite.employer_rate",
-      account: "431",
+      account: "4311",
     });
-    expect(scheme.incomeTax).toMatchObject({ ruleId: "payroll.its", account: "447", kind: "ITS" });
+    expect(scheme.incomeTax).toMatchObject({ ruleId: "payroll.its", account: "4471", kind: "ITS" });
     expect(scheme.netRuleId).toBe("payroll.net");
-    expect(scheme.accounts).toEqual({ gross: "661", employerCharges: "664", advances: "421", netDue: "422", socialBody: "431", incomeTax: "447" });
+    expect(scheme.accounts).toEqual({ gross: "661", employerCharges: "664", advances: "421", netDue: "422", socialBody: "4311", incomeTax: "4471" });
   });
 
   it("accepte des sous-comptes propres au dossier", () => {
     const scheme = derivePayrollScheme(ci, { accounts: { incomeTax: "4471" }, contributionAccounts: { cnps: "4311" } });
     expect(scheme.incomeTax?.account).toBe("4471");
     expect(scheme.contributions[0]?.account).toBe("4311");
+  });
+
+  // Régression du 2026-12-07 (retest complet) : la validation d'un cycle de
+  // paie CI échouait avec ACCOUNT_NOT_POSTABLE car le schéma visait 431/447,
+  // devenus des comptes de regroupement par les chart_overrides des packs
+  // (4311/4471). Chaque compte du schéma doit exister dans le plan du pack
+  // (base SYSCOHADA + overrides) et y être imputable.
+  it.each(listPackCodes())("pack %s : tous les comptes du schéma sont imputables", (code) => {
+    const pack = loadPack(code);
+    const resolved = resolveChart([...SYSCOHADA_CHART, ...pack.chart_overrides]);
+    const byNumber = new Map(resolved.map((a) => [a.number, a]));
+    const scheme = derivePayrollScheme(pack);
+    const used = [
+      scheme.accounts.gross,
+      scheme.accounts.employerCharges,
+      scheme.accounts.advances,
+      scheme.accounts.netDue,
+      scheme.accounts.socialBody,
+      scheme.accounts.incomeTax,
+      ...scheme.contributions.map((c) => c.account),
+      ...(scheme.incomeTax ? [scheme.incomeTax.account] : []),
+    ];
+    for (const number of used) {
+      const account = byNumber.get(number);
+      expect(account, `compte ${number} absent du plan ${code}`).toBeDefined();
+      expect(account!.postable, `compte ${number} non imputable dans le plan ${code}`).toBe(true);
+    }
   });
 });
 
@@ -54,8 +82,8 @@ describe("computePayslip — pack CI", () => {
     expect(p.employerCost.toString()).toBe("538500.0000");
     expect(p.lines.map((l) => [l.id, l.kind, l.account])).toEqual([
       ["base", "EARNING", "661"],
-      ["cnps", "CONTRIBUTION", "431"],
-      ["its", "TAX", "447"],
+      ["cnps", "CONTRIBUTION", "4311"],
+      ["its", "TAX", "4471"],
     ]);
     const cnps = p.lines[1]!;
     expect(cnps).toMatchObject({ base: "500000.0000", rate: "0.063", employee_amount: "31500.0000", employer_amount: "38500.0000", rule_id: "payroll.cnps.employee" });

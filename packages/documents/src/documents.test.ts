@@ -144,6 +144,22 @@ run("pièces et capture IA (PostgreSQL)", () => {
     expect(doc!.status).toBe("PROPOSED");
   });
 
+  it("reproposer la même pièce renvoie la proposition existante (aucun doublon comptabilisable)", async () => {
+    // Régression du 2026-12-07 : la proposition automatique post-extraction et
+    // l'action manuelle créaient deux propositions PENDING identiques pour la
+    // même pièce, donc un risque de double comptabilisation.
+    provider.enqueue(categorization("6052", 0.9));
+    const again = await serviceA.propose(docId);
+    expect(again.id).toBe(firstProposalId);
+    expect(again.status).toBe("PENDING");
+    provider.enqueue(categorization("6052", 0.9));
+    const auto = await serviceA.proposeAuto(docId);
+    expect(auto).toHaveLength(1);
+    expect(auto[0]!.id).toBe(firstProposalId);
+    const rows = await withTenant(db, { tenantId: tenantA }, (tx) => tx`SELECT id FROM ai_proposal WHERE tenant_id = ${tenantA} AND document_id = ${docId} AND kind = 'ENTRY'`);
+    expect(rows).toHaveLength(1);
+  });
+
   it("valide : écriture au grand livre avec source AI, mémoire HUMAN_VALIDATION, audit", async () => {
     const { proposal, entry: posted } = await serviceA.validate(firstProposalId);
     const entry = posted!;

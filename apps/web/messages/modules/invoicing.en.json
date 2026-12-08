@@ -94,7 +94,7 @@
   "invoicing.actions.provider": "Provider",
   "invoicing.actions.linkCreated": "Link created:",
   "invoicing.actions.certificationHint": "The pack requires certification ({system}) when issuing invoices.",
-  "invoicing.actions.certificationRequired": "Certification required ({system}): no connector is configured, the invoice cannot be issued. Configure CERTIFICATION_CONNECTOR on the API or contact your administrator.",
+  "invoicing.actions.certificationRequired": "Certification required ({system}): electronic invoice certification is not yet active for your company file. The invoice stays a draft and can be issued as soon as certification is activated. No action is required on your part.",
   "invoicing.actions.certificationFailed": "Certification ({system}) failed; the document stays a draft.",
   "invoicing.payments.pageTitle": "Payments",
   "invoicing.payments.pageSubtitle": "Receipts and disbursements, four-eyes approval, aged balances and reminders.",
