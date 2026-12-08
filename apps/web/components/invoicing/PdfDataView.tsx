@@ -39,7 +39,7 @@ export function PdfDataView({ id }: { id: string }) {
           <p className="font-medium">{d.company.name}</p> {d.company.logoDataUri ? <img src={d.company.logoDataUri} alt="Logo" className="mt-1 h-10 object-contain" /> : null}
           <p className="text-xs text-slate-500">
             {d.company.countryCode} · {d.company.currency}
-            {(d.company.address || d.company.city || d.company.phone) ? <span>{d.company.address ?? ""} {d.company.city ?? ""} {d.company.phone ?? ""} · </span> : null} {Object.entries(d.company.taxIds).map(([k, v]) => ` · ${k} ${v}`)}
+            {(d.company.address || d.company.city || d.company.phone) ? <span>{d.company.address ?? ""} {d.company.city ?? ""} {d.company.phone ?? ""} · </span> : null}{d.company.email ? <span>{d.company.email} · </span> : null}{Object.entries(d.company.taxIds).map(([k, v]) => ` · ${k} ${v}`)}
           </p>
         </div>
         <div>
