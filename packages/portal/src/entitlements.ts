@@ -204,7 +204,7 @@ export async function assertDossierSlotAvailable(tx: Sql, organizationId: string
   if (int(row?.n) >= ent.features.maxDossiers) {
     throw new PortalError(
       "PLAN_UPGRADE_REQUIRED",
-      `Votre offre ${ent.effectiveLabel} est limitée à ${ent.features.maxDossiers} dossier(s). Passez à une offre supérieure pour créer d'autres dossiers.`,
+      `Votre offre ${ent.effectiveLabel} est limitée à ${ent.features.maxDossiers} dossier(s). ${ent.effectivePlanCode === "CABINET" ? "Contactez-nous pour ajouter des dossiers supplémentaires à votre forfait (7 500 FCFA par dossier et par mois)." : "Passez à une offre supérieure pour créer d'autres dossiers."}`,
       { feature: "dossiers", limit: ent.features.maxDossiers, planCode: ent.planCode, effectivePlanCode: ent.effectivePlanCode },
     );
   }

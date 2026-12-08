@@ -73,7 +73,8 @@ export default async function PricingPage() {
         <section className="mt-12 space-y-4 text-sm leading-relaxed text-slate-600">
           <p>
             <strong className="text-slate-900">Cabinets :</strong> le forfait Cabinet est un prix unique de 75 000 FCFA
-            par mois pour tout le cabinet, quel que soit le nombre de dossiers : dossiers illimités et 10 utilisateurs inclus.
+            par mois pour tout le cabinet : 10 dossiers et 10 utilisateurs inclus. Au-delà de 10 dossiers, chaque
+            dossier supplémentaire est facturé 7 500 FCFA par mois.
           </p>
           <p>
             <strong className="text-slate-900">Changement d’offre :</strong> vous pouvez monter ou descendre d’offre à tout

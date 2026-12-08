@@ -58,7 +58,8 @@ export const PLANS: PlanInfo[] = [
     price: 75000,
     flat: true,
     tagline: "Pour les cabinets qui gèrent les dossiers de leurs clients.",
-    features: ["Tout le Pro, pour tout le cabinet", "Dossiers illimités", "10 utilisateurs inclus", "Tableau de bord multi-dossiers", "Marque blanche (votre logo, vos couleurs)"],
+    features: ["Tout le Pro, pour tout le cabinet", "10 dossiers inclus", "10 utilisateurs inclus", "Tableau de bord multi-dossiers", "Marque blanche (votre logo, vos couleurs)"],
+    note: "Dossiers supplémentaires : 7 500 FCFA par dossier et par mois, sur demande : écrivez à info@arcompt.com.",
   },
 ];
 
