@@ -22,6 +22,11 @@
  * renvoyait /offline.html — y compris le centre de synchronisation, c'est-à-dire
  * l'écran qu'on ouvre précisément quand le réseau manque.
  *
+ * L'ajout de la v8 : simple changement de version. Il force la purge des
+ * caches de l'ancienne coque sur tous les appareils après le changement
+ * d'identité visuelle de la plateforme (page d'accueil et administration),
+ * pour qu'aucun écran ne mélange l'ancienne présentation et la nouvelle.
+ *
  * L'ajout de la v7 : une visite en ligne ne détruit plus le document
  * précaché. Les écrans sont servis « private, no-store » ; l'ancien repli
  * supprimait leur entrée du cache au nom de cette politique, et /sync —
@@ -32,7 +37,7 @@
  * états financiers. Les servir depuis un cache ferait lire des chiffres d'hier
  * en croyant lire ceux d'aujourd'hui.
  */
-const VERSION = "v7";
+const VERSION = "v8";
 const STATIC_CACHE = `arcompt-static-${VERSION}`;
 const API_CACHE = `arcompt-api-${VERSION}`;
 const PAGE_CACHE = `arcompt-pages-${VERSION}`;

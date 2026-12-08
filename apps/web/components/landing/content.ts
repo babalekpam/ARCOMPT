@@ -22,6 +22,7 @@ export type LandingCopy = {
   method: { kicker: string; title: string; body: string; steps: { no: string; title: string; body: string }[] };
   firms: { kicker: string; title: string; body: string; items: string[]; cta: string };
   guardrails: { kicker: string; title: string; body: string; items: string[] };
+  images: { heroAlt: string; principleAlt: string; workspaceAlt: string; methodAlt: string; firmsAlt: string; closeAlt: string };
   close: { title: string; body: string; primary: string; secondary: string };
   footer: { line: string; legal: string; built: string };
 };
@@ -82,6 +83,14 @@ const fr: LandingCopy = {
     title: "La précision commence par des limites dites clairement.",
     body: "Certaines fonctions dépendent de fournisseurs, de relectures pays ou d’un branchement qui n’est pas encore en place. Nous préférons une fonction coupée à un résultat inventé.",
     items: ["Pas de paiement mobile simulé", "Pas de certification fiscale annoncée sans connecteur réel", "Pas de déclaration présentée comme officielle sans pack pays publié", "Pas de validation automatique à la place d’un professionnel"],
+  },
+  images: {
+    heroAlt: "Un professionnel relit des documents comptables à son bureau, ordinateur portable ouvert à côté des pièces",
+    principleAlt: "Des mains feuillettent une liasse de factures papier posée sur un dossier, piles de documents en arrière-plan",
+    workspaceAlt: "Reçus et documents comptables retenus par des pinces sur un bureau, à côté d’un registre",
+    methodAlt: "Classeurs à levier remplis de liasses de papier, empilés les uns sur les autres",
+    firmsAlt: "Un professionnel relit et annote des documents comptables à son bureau, stylo en main",
+    closeAlt: "Une comptable vérifie un dossier relié à la calculatrice, à son bureau près d’une fenêtre",
   },
   close: {
     title: "Quand la comptabilité est bien tenue, les décisions respirent mieux.",
@@ -148,6 +157,14 @@ const en: LandingCopy = {
     title: "Precision starts with clear limits.",
     body: "Some functions depend on providers, country review or a connection that is not in place yet. We would rather switch a function off than invent a result.",
     items: ["No simulated mobile-money payments", "No tax certification claim without a real connector", "No filing presented as official without a published country pack", "No automatic approval in place of a professional"],
+  },
+  images: {
+    heroAlt: "A professional reviewing accounting documents at his desk, laptop open beside the paperwork",
+    principleAlt: "Hands leafing through a bundle of paper invoices on a folder, stacks of documents in the background",
+    workspaceAlt: "Receipts and accounting documents held by binder clips on a desk, next to a register",
+    methodAlt: "Lever-arch binders filled with bundles of paper, stacked on top of each other",
+    firmsAlt: "A professional reviewing and annotating accounting documents at his desk, pen in hand",
+    closeAlt: "An accountant checking a bound file with a calculator, at her desk by a window",
   },
   close: {
     title: "When the books are clear, decisions breathe easier.",
