@@ -33,6 +33,7 @@ import type {
   MatchProposal,
   ProposalLine,
   ProposalRecord,
+  PurchaseDocumentBridge,
   ProposalRoute,
   ProposalStatus,
   StatementMatchingSummary,
@@ -65,6 +66,8 @@ export interface DocumentsServiceOptions {
   maxPdfPages?: number;
   /** Rapprochement bancaire à la validation d'une proposition MATCH. */
   reconciler?: StatementReconciler;
+  /** Pont vers les achats : document d'achat créé à la validation d'une facture fournisseur capturée. */
+  purchaseBridge?: PurchaseDocumentBridge;
   scanner?: AntivirusScanner;
   maxBytes?: number;
   now?: () => Date;
@@ -141,6 +144,7 @@ export class DocumentsService {
   private readonly baseCurrency: string;
   private readonly maxPdfPages: number;
   private readonly reconciler: StatementReconciler | null;
+  private readonly purchaseBridge: PurchaseDocumentBridge | null;
   private readonly scanner: AntivirusScanner;
   private readonly maxBytes: number;
   private readonly now: () => Date;
@@ -155,6 +159,7 @@ export class DocumentsService {
     this.baseCurrency = opts.baseCurrency;
     this.maxPdfPages = opts.maxPdfPages ?? DEFAULT_MAX_PDF_PAGES;
     this.reconciler = opts.reconciler ?? null;
+    this.purchaseBridge = opts.purchaseBridge ?? null;
     this.scanner = opts.scanner ?? new NoopScanner();
     this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_DOCUMENT_BYTES;
     this.now = opts.now ?? (() => new Date());
@@ -857,8 +862,51 @@ export class DocumentsService {
           source: status === "CORRECTED" ? "HUMAN_CORRECTION" : "HUMAN_VALIDATION",
         });
       }
+      await this.bridgePurchase(tx, p, entry, lines);
       await this.audit(tx, status === "CORRECTED" ? "proposal.correct" : "proposal.validate", "ai_proposal", p.id, { entryId: entry.id, number: entry.number, journal: entry.journalCode }, actor.userId, at);
       return mapProposal(row!);
+    });
+  }
+
+  /**
+   * Pont vers les achats : une facture fournisseur capturée puis validée doit
+   * aussi exister comme document d'achat comptabilisé, sinon aucun règlement
+   * ne peut lui être affecté (l'écran de règlement cherche les documents
+   * ouverts du tiers). Le pont rattache le document à la pièce et à l'écriture
+   * que la validation vient de passer ; il ne crée aucune écriture.
+   * Configuration incomplète (pas de ligne 401 lettrable avec tiers, totaux
+   * HT + TVA ≠ TTC) : aucun document, et la validation n'échoue jamais pour
+   * ce document annexe.
+   */
+  private async bridgePurchase(tx: Sql, p: ProposalRecord, entry: JournalEntry, lines: ProposalLine[]): Promise<void> {
+    if (!this.purchaseBridge || !p.documentId) return;
+    const supplier = lines.find((l) => l.account_number.startsWith("401") && l.credit && l.partner_id);
+    if (!supplier) return;
+    if (p.extraction?.document_type !== "INVOICE" && p.proposal.journal_code !== "AC") return;
+    const expenseLines = lines.filter((l) => l.debit && !l.account_number.startsWith("44") && !l.account_number.startsWith("401") && !l.account_number.startsWith("5"));
+    if (expenseLines.length === 0) return;
+    const totalNet = expenseLines.reduce((acc, l) => acc.add(Money.parse(l.debit!)), Money.zero());
+    const totalVat = lines.filter((l) => l.debit && l.account_number.startsWith("44")).reduce((acc, l) => acc.add(Money.parse(l.debit!)), Money.zero());
+    const totalGross = Money.parse(supplier.credit!);
+    if (totalNet.add(totalVat).cmp(totalGross) !== 0) return;
+    const vatCode = lines.find((l) => l.vat_code)?.vat_code ?? null;
+    await this.purchaseBridge.createFromValidatedProposal(tx, {
+      documentId: p.documentId,
+      entryId: entry.id,
+      partnerId: supplier.partner_id!,
+      reference: p.extraction?.reference ?? null,
+      issueDate: p.proposal.date,
+      dueDate: null,
+      currency: p.extraction?.currency ?? this.baseCurrency,
+      totalNet: totalNet.toString(),
+      totalVat: totalVat.toString(),
+      totalGross: totalGross.toString(),
+      lines: expenseLines.map((l) => ({
+        accountNumber: l.account_number,
+        label: l.label ?? p.proposal.label,
+        net: Money.parse(l.debit!).toString(),
+        vatCode: l.vat_code ?? vatCode,
+      })),
     });
   }
 

@@ -9,6 +9,7 @@ export { outstandingOf } from "./mappers.js";
 export { settlementStatus } from "./documents.js";
 export { InvoicingService, buildAgedReport, agingBucket, type SalesListFilter } from "./invoicing-service.js";
 export { PurchasesService, type PurchaseListFilter } from "./purchases-service.js";
+export { CapturePurchaseBridge, type CapturePurchaseInput, type CapturePurchaseLine } from "./purchase-bridge.js";
 export { PaymentsService, TREASURY_BY_METHOD, type PaymentListFilter } from "./payments-service.js";
 // Stocks — inventaire intermittent SYSCOHADA (voir stock/service.ts).
 export * from "./stock/types.js";

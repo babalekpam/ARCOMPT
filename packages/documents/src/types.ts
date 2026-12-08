@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: © ARGILETTE LLC — ARCOMPT, plateforme comptable OHADA (arcompt.com)
 // SPDX-License-Identifier: LicenseRef-ARGILETTE-Proprietary
 import type { DocumentExtraction, EntryProposal, GuardIssue, StatementLine } from "@arcompt/ai-gateway";
+import type { Sql } from "postgres";
 
 export interface TenantContext {
   tenantId: string;
@@ -102,6 +103,39 @@ export interface ProposalRecord {
   entryId: string | null;
   correction: ProposalLine[] | null;
   createdAt: string;
+}
+
+/**
+ * Pont capture → achats : à la validation (ou à la correction validée) d'une
+ * proposition d'écriture d'achat, le module Achats crée le document d'achat
+ * comptabilisé correspondant, rattaché à la pièce et à l'écriture déjà passée
+ * par la validation (aucune écriture nouvelle). Sans ce document, aucun
+ * règlement fournisseur ne peut être affecté à la facture capturée.
+ */
+export interface PurchaseBridgeLine {
+  accountNumber: string;
+  label: string;
+  net: string;
+  vatCode?: string | null;
+}
+
+export interface PurchaseBridgeInput {
+  documentId: string;
+  entryId: string;
+  partnerId: string;
+  reference: string | null;
+  issueDate: string;
+  /** Échéance lue sur la pièce ; null = le pont applique le délai par défaut. */
+  dueDate: string | null;
+  currency: string;
+  totalNet: string;
+  totalVat: string;
+  totalGross: string;
+  lines: PurchaseBridgeLine[];
+}
+
+export interface PurchaseDocumentBridge {
+  createFromValidatedProposal(tx: Sql, input: PurchaseBridgeInput): Promise<{ purchaseDocumentId: string } | null>;
 }
 
 export interface CategorizationInput {

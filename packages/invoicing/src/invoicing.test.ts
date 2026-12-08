@@ -7,6 +7,7 @@ import { loadPack } from "@arcompt/country-packs";
 import { createTestDatabase } from "../../db/src/testing.js";
 import { seedCompany, withTenant, type Db } from "@arcompt/db";
 import {
+  CapturePurchaseBridge,
   InvoicingError,
   InvoicingService,
   MemoryDunningSender,
@@ -538,5 +539,71 @@ run("isolation, balance âgée, relances", () => {
 
     const journal = await withTenant(db, { tenantId: tenantC }, (tx) => tx`SELECT status, level, channel, reference FROM dunning_log WHERE tenant_id = ${tenantC} ORDER BY sent_at`);
     expect(journal.map((r) => r.status)).toEqual(["SENT", "FAILED", "FAILED"]);
+  });
+});
+
+run("pont capture → achats : document d'achat créé à la validation d'une capture", () => {
+  it("crée un document POSTED rattaché à la pièce et à l'écriture, idempotent, payable par affectation", async () => {
+    const { purchases, payments } = services(ctxA);
+    // Une écriture existante sert de support au rattachement (en production :
+    // celle que la validation de la proposition vient de passer).
+    const support = await purchases.issue((await purchases.createDraft({ kind: "SUPPLIER_INVOICE", partnerId: supplier, reference: "F-SUPPORT-1", issueDate: "2025-03-01", lines: [{ accountNumber: "622", label: "Support", net: "1000", vatCode: "TVA18" }] })).id);
+    const [docRow] = await withTenant(appDb, { tenantId: tenantA }, (tx) => tx`
+      INSERT INTO document (tenant_id, storage_key, sha256, mime_type, size_bytes, uploaded_by)
+      VALUES (${tenantA}, 'captures/f-sonabel.jpg', 'sha-bridge-1', 'image/jpeg', 1234, ${userA}) RETURNING id`);
+    const bridge = new CapturePurchaseBridge({ tenantId: tenantA, userId: userA });
+    const input = {
+      documentId: docRow!.id as string,
+      entryId: support.entryId!,
+      partnerId: supplier,
+      reference: "F-2025-88",
+      issueDate: "2025-03-05",
+      dueDate: null,
+      currency: "XOF",
+      totalNet: "100000",
+      totalVat: "18000",
+      totalGross: "118000",
+      lines: [{ accountNumber: "6052", label: "Électricité", net: "100000", vatCode: "TVA18" }],
+    };
+    const created = await withTenant(appDb, { tenantId: tenantA }, (tx) => bridge.createFromValidatedProposal(tx, input));
+    expect(created).not.toBeNull();
+    const doc = await purchases.get(created!.purchaseDocumentId);
+    expect(doc.status).toBe("POSTED");
+    expect(doc.number).toMatch(/^FF-2025-\d{4}$/);
+    expect(doc.reference).toBe("F-2025-88");
+    expect(doc.dueDate).toBe("2025-04-04"); // défaut : 30 jours après l'émission
+    expect(doc.totalGross.toString()).toBe("118000.0000");
+    expect(doc.outstanding.toString()).toBe("118000.0000");
+    expect(doc.documentId).toBe(input.documentId);
+    expect(doc.entryId).toBe(input.entryId);
+    expect(doc.lines).toHaveLength(1);
+    expect(doc.lines[0]!.accountNumber).toBe("6052");
+    expect(doc.lines[0]!.net.toString()).toBe("100000.0000");
+    expect(doc.lines[0]!.vat.toString()).toBe("18000.0000");
+    expect(doc.lines[0]!.gross.toString()).toBe("118000.0000");
+
+    // Idempotence : un second appel pour la même pièce renvoie le même document.
+    const again = await withTenant(appDb, { tenantId: tenantA }, (tx) => bridge.createFromValidatedProposal(tx, input));
+    expect(again!.purchaseDocumentId).toBe(created!.purchaseDocumentId);
+
+    // La même facture saisie à la main après la capture est refusée (doublon).
+    await expect(purchases.createDraft({ kind: "SUPPLIER_INVOICE", partnerId: supplier, reference: "F-2025-88", issueDate: "2025-03-05", lines: [{ accountNumber: "6052", label: "Électricité", net: "100000", vatCode: "TVA18" }] })).rejects.toMatchObject({ code: "DUPLICATE" });
+
+    // Le règlement s'affecte au document créé par le pont : solde soldé.
+    const p = await payments.record({ kind: "DISBURSEMENT", method: "BANK", partnerId: supplier, amount: "118000", date: "2025-03-20", allocations: [{ purchaseDocumentId: doc.id, amount: "118000" }] });
+    if (p.status === "PENDING_APPROVAL") {
+      const [uc] = await db`INSERT INTO app_user (organization_id, email, display_name) VALUES (${orgId}, 'bridge@t.t', 'Tiers') RETURNING id`;
+      await services({ ...ctxA, userId: uc!.id as string }).payments.approve(p.id);
+    }
+    const settled = await purchases.get(doc.id);
+    expect(settled.status).toBe("PAID");
+    expect(settled.outstanding.toString()).toBe("0.0000");
+  });
+
+  it("refuse deux brouillons manuels avec la même référence fournisseur", async () => {
+    const { purchases } = services(ctxA);
+    const input = { kind: "SUPPLIER_INVOICE" as const, partnerId: supplier, reference: "F-DUP-1", issueDate: "2025-03-10", lines: [{ accountNumber: "6052", label: "x", net: "5000", vatCode: "TVA18" }] };
+    await purchases.createDraft(input);
+    await expect(purchases.createDraft(input)).rejects.toMatchObject({ code: "DUPLICATE" });
   });
 });

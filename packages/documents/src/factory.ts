@@ -12,7 +12,7 @@ import { PgCallLogger } from "./call-log.js";
 import { maxPdfPagesFromEnv } from "./pdf.js";
 import { DocumentsService } from "./service.js";
 import { createScannerFromEnv, guardSimulatedDependency, maxDocumentBytesFromEnv, type AntivirusScanner } from "./security.js";
-import type { TenantContext } from "./types.js";
+import type { PurchaseDocumentBridge, TenantContext } from "./types.js";
 import { configuredAiProvider, runtimeAiEnv } from "./ai-settings.js";
 
 /**
@@ -152,7 +152,7 @@ export function resetDocumentsInfra(): void {
   storedAiSettingsEnabled = false;
 }
 
-export function createDocumentsServiceFromEnv(db: Sql, ctx: TenantContext, env: NodeJS.ProcessEnv = process.env): DocumentsService {
+export function createDocumentsServiceFromEnv(db: Sql, ctx: TenantContext, env: NodeJS.ProcessEnv = process.env, extras: { purchaseBridge?: PurchaseDocumentBridge } = {}): DocumentsService {
   const infra = createDocumentsInfraFromEnv(db, env);
   const ledger = new Ledger(new PostgresStore(db, { userId: ctx.userId, ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}) }), { baseCurrency: infra.baseCurrency });
   // Le rapprochement d'une proposition MATCH validée passe par la trésorerie (mêmes contrôles que le rapprochement manuel).
@@ -160,6 +160,7 @@ export function createDocumentsServiceFromEnv(db: Sql, ctx: TenantContext, env: 
   return new DocumentsService({
     db, ctx, storage: infra.storage, gateway: infra.gateway, ledger, baseCurrency: infra.baseCurrency,
     maxPdfPages: infra.maxPdfPages, reconciler, scanner: infra.scanner, maxBytes: infra.maxBytes,
+    ...(extras.purchaseBridge ? { purchaseBridge: extras.purchaseBridge } : {}),
   });
 }
 

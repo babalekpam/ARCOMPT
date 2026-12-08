@@ -11,6 +11,7 @@ import { createTestDatabase } from "@arcompt/db/testing";
 import { Ledger, PostgresStore } from "@arcompt/ledger";
 import { LocalStorage } from "@arcompt/storage";
 import { AssistantTools, askAssistant } from "./assistant.js";
+import type { PurchaseBridgeInput, PurchaseDocumentBridge } from "./types.js";
 import { detectAnomalies } from "./anomalies.js";
 import { PgCallLogger } from "./call-log.js";
 import { DocumentsService } from "./service.js";
@@ -328,5 +329,53 @@ run("pièces et capture IA (PostgreSQL)", () => {
     expect(codes).not.toContain("DUPLICATE_INVOICE");
     const other = await withTenant(appDb, { tenantId: tenantB }, (tx) => detectAnomalies(tx, tenantB, { from: "2025-01-01", to: "2025-12-31" }));
     expect(other).toEqual([]);
+  });
+});
+
+run("pont capture → achats (PostgreSQL)", () => {
+  const bridgeCalls: PurchaseBridgeInput[] = [];
+  const bridge: PurchaseDocumentBridge = {
+    async createFromValidatedProposal(_tx, input) {
+      bridgeCalls.push(input);
+      return { purchaseDocumentId: "00000000-0000-4000-8000-0000000000aa" };
+    },
+  };
+  const serviceWithBridge = (tenantId: string): DocumentsService => {
+    const ctx = { tenantId, userId, organizationId: orgId };
+    const ledger = new Ledger(new PostgresStore(appDb as unknown as Sql, { userId, organizationId: orgId }), { baseCurrency: "XOF" });
+    return new DocumentsService({ db: appDb as unknown as Sql, ctx, storage: new LocalStorage(dir), gateway, ledger, baseCurrency: "XOF", now: () => new Date("2025-03-06T10:00:00Z"), purchaseBridge: bridge });
+  };
+
+  it("valider une facture fournisseur capturée crée le document d'achat via le pont", async () => {
+    const svc = serviceWithBridge(tenantA);
+    const up = await svc.upload({ bytes: JPEG(41), filename: "facture sonabel.jpg" });
+    provider.enqueue(extraction({ supplier_name: "SONABEL", reference: "F-2025-88" }));
+    await svc.extract(up.document.id);
+    provider.enqueue(categorization("6052", 0.9));
+    const p = await svc.propose(up.document.id);
+    const { entry } = await svc.validate(p.id);
+    expect(bridgeCalls).toHaveLength(1);
+    const call = bridgeCalls[0]!;
+    expect(call.documentId).toBe(up.document.id);
+    expect(call.entryId).toBe(entry!.id);
+    expect(call.reference).toBe("F-2025-88");
+    expect(call.issueDate).toBe("2025-03-05");
+    expect(call.currency).toBe("XOF");
+    expect(call.totalNet).toBe("100000.0000");
+    expect(call.totalVat).toBe("18000.0000");
+    expect(call.totalGross).toBe("118000.0000");
+    expect(call.partnerId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(call.lines).toEqual([expect.objectContaining({ accountNumber: "6052", net: "100000.0000", vatCode: "TVA18" })]);
+  });
+
+  it("valider une facture de vente ne crée aucun document d'achat", async () => {
+    const svc = serviceWithBridge(tenantA);
+    const up = await svc.upload({ bytes: JPEG(42), filename: "facture client.jpg" });
+    provider.enqueue(extraction({ document_type: "SALES_INVOICE", supplier_name: null, customer_name: "Client Pont", reference: "FS-2025-01" }));
+    await svc.extract(up.document.id);
+    provider.enqueue(categorization("706", 0.9));
+    const p = await svc.propose(up.document.id);
+    await svc.validate(p.id);
+    expect(bridgeCalls).toHaveLength(1); // inchangé : toujours le seul appel de la facture fournisseur
   });
 });
