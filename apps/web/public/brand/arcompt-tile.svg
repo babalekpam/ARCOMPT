@@ -3,10 +3,10 @@
   <g transform="translate(14,14) scale(0.7667)">
     <rect x="16" y="56" width="13" height="38" rx="3" fill="#FAF6EF"/>
     <rect x="34.75" y="38" width="13" height="56" rx="3" fill="#FAF6EF"/>
-    <rect x="53.5" y="20" width="13" height="74" rx="3" fill="#0E9F6E"/>
+    <rect x="53.5" y="20" width="13" height="74" rx="3" fill="#0C8F8C"/>
     <rect x="72.25" y="38" width="13" height="56" rx="3" fill="#FAF6EF"/>
     <rect x="91" y="56" width="13" height="38" rx="3" fill="#FAF6EF"/>
-    <rect x="10" y="60" width="100" height="6" rx="3" fill="#0E9F6E"/>
+    <rect x="10" y="60" width="100" height="6" rx="3" fill="#0C8F8C"/>
     <rect x="10" y="94" width="100" height="5" rx="2.5" fill="#FAF6EF"/>
   </g>
 </svg>
