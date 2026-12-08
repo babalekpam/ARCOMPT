@@ -18,7 +18,10 @@ import { PayrollError } from "./errors.js";
  *
  * Les comptes SYSCOHADA sont communs à l'espace OHADA : 661 brut, 664 charges
  * patronales, 421 acomptes, 422 rémunérations dues, 431 organismes sociaux,
- * 447 impôts retenus à la source. Un dossier peut les surcharger (sous-comptes).
+ * 447 impôts retenus à la source. Quand le pack ajoute des sous-comptes
+ * (chart_overrides), 431/447 deviennent des comptes de regroupement non
+ * imputables : le pack déclare alors ses feuilles (payroll.accounts et
+ * payroll.contributionAccounts). Un dossier peut encore les surcharger.
  */
 export interface PayrollAccounts {
   /** Rémunérations directes (charge). */
@@ -93,7 +96,10 @@ const CONTRIBUTION_RE = /^payroll\.([a-z0-9_]+)\.(employee|employer)$/;
 const RESERVED = new Set(["its", "net"]);
 
 export function derivePayrollScheme(pack: CountryPack, opts: DeriveSchemeOptions = {}): PayrollScheme {
-  const accounts: PayrollAccounts = { ...DEFAULT_PAYROLL_ACCOUNTS, ...strip(opts.accounts ?? {}) };
+  // Priorité : défauts SYSCOHADA < comptes déclarés par le pack < surcharge du dossier.
+  // Les comptes du pack priment les défauts car 431/447 y sont des comptes de
+  // regroupement (sous-comptes 4311/4471 dans chart_overrides), donc non imputables.
+  const accounts: PayrollAccounts = { ...DEFAULT_PAYROLL_ACCOUNTS, ...strip((pack.payroll.accounts ?? {}) as Partial<PayrollAccounts>), ...strip(opts.accounts ?? {}) };
   const set = packRules(pack);
   const ids = set.ids();
   const has = (id: string) => ids.includes(id);
@@ -130,7 +136,7 @@ export function derivePayrollScheme(pack: CountryPack, opts: DeriveSchemeOptions
         baseRuleId: has(`payroll.${name}.base`) ? `payroll.${name}.base` : null,
         employeeRateRuleId: rateFor("employee"),
         employerRateRuleId: rateFor("employer"),
-        account: opts.contributionAccounts?.[name] ?? accounts.socialBody,
+        account: opts.contributionAccounts?.[name] ?? pack.payroll.contributionAccounts?.[name] ?? accounts.socialBody,
         employeeLabel: (rules.employee && labelOf(rules.employee)) ?? `${label}, part salariale`,
         employerLabel: (rules.employer && labelOf(rules.employer)) ?? `${label}, part patronale`,
       };

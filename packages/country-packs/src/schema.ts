@@ -85,7 +85,28 @@ export const CountryPackSchema = z.object({
     rules: z.array(RuleSchema).default([]),
   }),
   taxes: z.object({ rules: z.array(RuleSchema).default([]) }),
-  payroll: z.object({ rules: z.array(RuleSchema).default([]), variables: z.array(z.string()).default([]) }),
+  payroll: z.object({
+    rules: z.array(RuleSchema).default([]),
+    variables: z.array(z.string()).default([]),
+    /**
+     * Comptes imputables du schéma de paie propre au pack. Les comptes par
+     * défaut (431, 447) deviennent des comptes de regroupement dès que le
+     * pack ajoute des sous-comptes (chart_overrides : 4311, 4471…) ; le pack
+     * déclare alors les feuilles à utiliser.
+     */
+    accounts: z
+      .object({
+        gross: z.string().optional(),
+        employerCharges: z.string().optional(),
+        advances: z.string().optional(),
+        netDue: z.string().optional(),
+        socialBody: z.string().optional(),
+        incomeTax: z.string().optional(),
+      })
+      .optional(),
+    /** Compte par cotisation (ex. { cnps: "4311" }), prioritaire sur socialBody. */
+    contributionAccounts: z.record(z.string(), z.string()).optional(),
+  }),
   /** Variables d'entrée acceptées par les règles hors paie (résultat fiscal, réintégrations…). */
   variables: z.array(z.string()).default([]),
   dsf: z.object({

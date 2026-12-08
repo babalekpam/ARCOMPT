@@ -684,6 +684,20 @@ export class DocumentsService {
       reviewUnreconciled?: boolean;
     },
   ): Promise<ProposalRecord> {
+    // Idempotence : au plus une proposition d'écriture vivante par pièce.
+    // La tâche d'extraction (proposeAuto) et l'action manuelle « Proposer une
+    // écriture » peuvent toutes deux aboutir pour la même pièce ; sans ce
+    // garde-fou, deux propositions identiques en attente permettaient une
+    // double comptabilisation. Une proposition REJECTED n'empêche pas de
+    // reproposer. L'index unique partiel (migration 0043) ferme la course.
+    if (p.documentId) {
+      const existing = await tx`
+        SELECT * FROM ai_proposal
+         WHERE tenant_id = ${this.ctx.tenantId} AND document_id = ${p.documentId} AND kind = 'ENTRY'
+           AND status IN ('PENDING', 'VALIDATED', 'CORRECTED')
+         ORDER BY created_at ASC LIMIT 1`;
+      if (existing[0]) return mapProposal(existing[0]);
+    }
     const issues = [...p.issues];
     const guard = checkProposal(p.proposal, (n) => {
       const a = p.chart.get(n);

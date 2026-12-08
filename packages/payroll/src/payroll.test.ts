@@ -8,6 +8,7 @@ import { seedCompany, withTenant, type Db } from "@arcompt/db";
 import { Ledger, Money, PostgresStore, sum } from "@arcompt/ledger";
 // `@arcompt/db` n'exporte pas encore "./testing" dans son package.json : import relatif.
 import { createTestDatabase } from "../../db/src/testing.js";
+import { applyPackChartOverrides } from "./chart-fixture.js";
 import { computePayslip } from "./compute.js";
 import { EnvKeyProvider, PayrollCrypto, PayrollCryptoError } from "./crypto.js";
 import { PayrollError } from "./errors.js";
@@ -56,6 +57,11 @@ beforeAll(async () => {
   const fiscalYear = { code: "2025", startDate: "2025-01-01", endDate: "2025-12-31" };
   tenantA = (await seedCompany(db, { organizationId: orgId, name: "SARL A", countryCode: "CI", currency: "XOF", packVersion: "ci@2025.1", fiscalYear })).companyId;
   tenantB = (await seedCompany(db, { organizationId: orgId, name: "SARL B", countryCode: "CI", currency: "XOF", packVersion: "ci@2025.1", fiscalYear })).companyId;
+  // Plan comptable aligné sur la production (chart_overrides du pack CI) :
+  // sans cela, 431/447 restent imputables en test alors qu'ils sont des
+  // comptes de regroupement en production (bug masqué jusqu'au 2026-12-07).
+  await applyPackChartOverrides(db, tenantA, pack);
+  await applyPackChartOverrides(db, tenantB, pack);
   serviceA = makeService(tenantA);
   serviceB = makeService(tenantB);
   store = new PostgresStore(appDb as unknown as Sql, { userId, organizationId: orgId });
@@ -149,7 +155,7 @@ run("Paie — cycle mensuel", () => {
     expect(again.payslips).toHaveLength(2);
   });
 
-  it("valide le cycle : une seule écriture PA équilibrée 661/664 à 422/421/431/447", async () => {
+  it("valide le cycle : une seule écriture PA équilibrée 661/664 à 422/421/4311/4471", async () => {
     const { run: validated, entryId } = await serviceA.validateRun(runId);
     payrollEntryId = entryId;
     expect(validated.status).toBe("VALIDATED");
@@ -169,8 +175,8 @@ run("Paie — cycle mensuel", () => {
       ["422", "0.0000", emp2.netToPay.toString(), e2.partnerId],
       ["421", "0.0000", "50000.0000", e2.partnerId],
       ["422", "0.0000", "394115.0000", e1.partnerId],
-      ["431", "0.0000", "112000.0000", null],
-      ["447", "0.0000", Money.parse("74385").add(emp2.incomeTax).toString(), null],
+      ["4311", "0.0000", "112000.0000", null],
+      ["4471", "0.0000", Money.parse("74385").add(emp2.incomeTax).toString(), null],
     ]);
     expect(sum(entry.lines.map((l) => l.debit)).eq(sum(entry.lines.map((l) => l.credit)))).toBe(true);
     await expect(serviceA.validateRun(runId)).rejects.toMatchObject({ code: "RUN_STATUS" });
@@ -208,8 +214,8 @@ run("Paie — cycle mensuel", () => {
 
     const decl = await serviceA.declarations({ year: 2025, month: 3 });
     expect(decl.map((d) => [d.kind, d.base, d.employeeAmount, d.employerAmount, d.amount, d.account, d.status])).toEqual([
-      ["CNPS", "800000.0000", "50400.0000", "61600.0000", "112000.0000", "431", "DRAFT"],
-      ["ITS", Money.parse("468500").add(emp2.taxableBase).toString(), Money.parse("74385").add(emp2.incomeTax).toString(), "0.0000", Money.parse("74385").add(emp2.incomeTax).toString(), "447", "DRAFT"],
+      ["CNPS", "800000.0000", "50400.0000", "61600.0000", "112000.0000", "4311", "DRAFT"],
+      ["ITS", Money.parse("468500").add(emp2.taxableBase).toString(), Money.parse("74385").add(emp2.incomeTax).toString(), "0.0000", Money.parse("74385").add(emp2.incomeTax).toString(), "4471", "DRAFT"],
     ]);
     const filed = await serviceA.fileDeclaration(decl[0]!.id, "CNPS-2025-03-0001");
     expect(filed).toMatchObject({ status: "FILED", filingReference: "CNPS-2025-03-0001" });
@@ -229,6 +235,27 @@ run("Paie — cycle mensuel", () => {
     expect(view.sections.contributions[0]).toMatchObject({ formatted: "31 500", formattedEmployer: "38 500" });
     expect(view.totals).toMatchObject({ gross: "500 000", incomeTax: "74 385", netToPay: "394 115", employerCost: "538 500" });
     await expect(serviceA.payslipView(randomUUID())).rejects.toMatchObject({ code: "PAYSLIP_NOT_FOUND" });
+  });
+
+  it("valide un cycle calculé avec les anciens comptes (431 figé au bulletin) en le résolvant sur le schéma courant", async () => {
+    // Régression du 2026-12-07 : un cycle calculé AVANT la correction des
+    // comptes (bulletins figés sur 431, compte de regroupement) restait
+    // impossible à valider même après déploiement du correctif, car la
+    // validation relisait le compte stocké. Elle résout désormais le compte
+    // de chaque cotisation depuis le schéma courant du pack (4311).
+    const run2 = await serviceA.createRun(2025, 4);
+    await serviceA.computeRun(run2.id);
+    const rows = await withTenant(db, { tenantId: tenantA }, (tx) => tx`SELECT id, lines FROM payslip WHERE tenant_id = ${tenantA} AND run_id = ${run2.id}`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      const lines = (r.lines as Array<Record<string, unknown>>).map((l) => (l.kind === "CONTRIBUTION" && l.account === "4311" ? { ...l, account: "431" } : l));
+      await withTenant(db, { tenantId: tenantA }, (tx) => tx`UPDATE payslip SET lines = ${tx.json(lines as never)} WHERE tenant_id = ${tenantA} AND id = ${r.id as string}`);
+    }
+    const { entryId } = await serviceA.validateRun(run2.id);
+    const entry = (await store.getEntry(tenantA, entryId))!;
+    const accounts = entry!.lines.map((l) => l.accountNumber);
+    expect(accounts).toContain("4311");
+    expect(accounts).not.toContain("431");
   });
 });
 

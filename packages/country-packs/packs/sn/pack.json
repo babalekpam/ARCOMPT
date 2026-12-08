@@ -131,6 +131,14 @@
       "tva_collectee",
       "tva_deductible"
     ],
+    "accounts": {
+      "socialBody": "4311",
+      "incomeTax": "4471"
+    },
+    "contributionAccounts": {
+      "ipres": "4311",
+      "css": "4312"
+    },
     "rules": [
       {
         "id": "payroll.ipres.employee_rate",

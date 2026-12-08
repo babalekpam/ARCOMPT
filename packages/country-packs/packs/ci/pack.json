@@ -117,6 +117,13 @@
       "tva_deductible",
       "plafond_cnps"
     ],
+    "accounts": {
+      "socialBody": "4311",
+      "incomeTax": "4471"
+    },
+    "contributionAccounts": {
+      "cnps": "4311"
+    },
     "rules": [
       {
         "id": "payroll.cnps.retraite.employee_rate",

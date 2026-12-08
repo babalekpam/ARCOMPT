@@ -116,6 +116,13 @@
       "tva_collectee",
       "tva_deductible"
     ],
+    "accounts": {
+      "socialBody": "4311",
+      "incomeTax": "4471"
+    },
+    "contributionAccounts": {
+      "cnss": "4311"
+    },
     "rules": [
       {
         "id": "payroll.cnss.employee_rate",

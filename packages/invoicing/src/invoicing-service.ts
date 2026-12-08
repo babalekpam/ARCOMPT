@@ -300,7 +300,7 @@ export class InvoicingService extends BaseService {
     return this.tx(async (tx) => {
       const doc = await loadSalesDocument(tx, this.tenantId, id);
       const partner = await this.loadPartner(tx, doc.partnerId);
-      const [company] = await tx`SELECT name, country_code, currency, tax_ids, tax_ids_enc FROM company WHERE id = ${this.tenantId}`;
+      const [company] = await tx`SELECT name, country_code, currency, tax_ids, tax_ids_enc, address, city, phone FROM company WHERE id = ${this.tenantId}`;
       const [partnerRow] = await tx`SELECT tax_id, tax_id_enc FROM partner WHERE tenant_id = ${this.tenantId} AND id = ${doc.partnerId}`;
       // Identifiants fiscaux chiffrés au repos (docs/SECURITY.md §7) : la facture
       // les imprime, il faut donc les déchiffrer ici. La colonne en clair n'est
@@ -318,6 +318,12 @@ export class InvoicingService extends BaseService {
           countryCode: company?.country_code as string,
           currency: company?.currency as string,
           taxIds: decryptTaxIds(cipher, company?.tax_ids_enc as string | null, company?.tax_ids as Record<string, unknown> | null),
+          // Profil du dossier (migration 0036) : le rendu PDF les affiche dans
+          // l'en-tête émetteur (adresse, ville, téléphone). Sans ces champs, la
+          // facture ne portait que le nom de l'entreprise (constat du 2026-12-07).
+          address: (company?.address as string | null) ?? undefined,
+          city: (company?.city as string | null) ?? undefined,
+          phone: (company?.phone as string | null) ?? undefined,
         },
         partner: { ...partner, taxId: decryptTaxId(cipher, partnerRow?.tax_id_enc as string | null, (partnerRow?.tax_id as string | null) ?? null) },
         vatSummary: totals.byVatCode.map((r) => ({ vatCode: r.vatCode, rate: r.rate, base: r.base, vat: r.vat })),

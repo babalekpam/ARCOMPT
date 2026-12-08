@@ -7,6 +7,7 @@ import { loadPack } from "@arcompt/country-packs";
 import { seedCompany, withTenant, type Db } from "@arcompt/db";
 import { Ledger, PostgresStore } from "@arcompt/ledger";
 import { createTestDatabase } from "../../db/src/testing.js";
+import { applyPackChartOverrides } from "./chart-fixture.js";
 import { EnvKeyProvider, PayrollCrypto } from "./crypto.js";
 import { PayrollService } from "./service.js";
 
@@ -64,6 +65,8 @@ beforeAll(async () => {
       fiscalYear: { code: "2025", startDate: "2025-01-01", endDate: "2025-12-31" },
     })
   ).companyId;
+  // Plan comptable aligné sur la production (chart_overrides du pack CI).
+  await applyPackChartOverrides(db, tenantId, pack);
   strict = makeService();
   preprod = makeService({ env: { ALLOW_INSECURE_DRAFT_PACK_FILINGS: "1" } });
 });
