@@ -19,24 +19,29 @@ export default async function LoginPage() {
   const { t } = await getT();
   const mode = config.authMode();
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-10">
-      <div className="mb-6 flex items-center justify-between">
-        <BrandLockup name={t("app.name")} size="lg" />
+    <main
+      className="flex min-h-screen w-full flex-col items-center justify-center px-4 py-10"
+      style={{ background: "linear-gradient(180deg, #04595A 0%, #043C3C 55%, #031616 100%)" }}
+    >
+      <div className="mb-6 flex w-full max-w-md items-center justify-between">
+        <BrandLockup name={t("app.name")} size="lg" className="text-white" />
         <LocaleSwitcher compact />
       </div>
-      <Card>
-        <h1 className="text-lg font-semibold">{t("login.title")}</h1>
-        <p className="mt-1 text-sm text-slate-500">{t("login.subtitle")}</p>
-        {mode === "clerk" ? <div className="mt-5"><ClerkSignIn loadingLabel={t("login.loading")} /></div> : null}
-      </Card>
+      {mode === "clerk" ? (
+        <div className="flex w-full max-w-md justify-center">
+          <ClerkSignIn loadingLabel={t("login.loading")} />
+        </div>
+      ) : null}
       {mode === "dev" ? (
-        <Card className="mt-4">
-          <h2 className="text-base font-semibold">{t("login.devTitle")}</h2>
+        <Card className="w-full max-w-md">
+          <h1 className="text-lg font-semibold">{t("login.title")}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t("login.subtitle")}</p>
+          <h2 className="mt-4 text-base font-semibold">{t("login.devTitle")}</h2>
           <p className="mt-1 text-xs text-slate-500">{t("login.devHint")}</p>
           <DevLoginForm />
         </Card>
       ) : null}
-      <p className="mt-6 text-center text-xs text-slate-400">{t("app.tagline")}</p>
+      <p className="mt-6 text-center text-xs text-white/60">{t("app.tagline")}</p>
     </main>
   );
 }

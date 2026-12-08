@@ -7,8 +7,8 @@ export function ClerkSignIn({ loadingLabel }: { loadingLabel: string }) {
   return (
     <>
       <ClerkLoading>
-        <p role="status" className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-          <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-sky-700" />
+        <p role="status" className="flex items-center gap-2 text-sm text-white/80">
+          <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
           {loadingLabel}
         </p>
       </ClerkLoading>

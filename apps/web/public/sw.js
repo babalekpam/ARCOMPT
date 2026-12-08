@@ -37,7 +37,7 @@
  * états financiers. Les servir depuis un cache ferait lire des chiffres d'hier
  * en croyant lire ceux d'aujourd'hui.
  */
-const VERSION = "v8";
+const VERSION = "v9";
 const STATIC_CACHE = `arcompt-static-${VERSION}`;
 const API_CACHE = `arcompt-api-${VERSION}`;
 const PAGE_CACHE = `arcompt-pages-${VERSION}`;
