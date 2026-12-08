@@ -11,6 +11,7 @@ import { getT } from "@/lib/i18n-server";
 import { getCurrentMemberReference } from "@/lib/member-reference";
 import type { Company, CountryPack, PackSummary } from "@/lib/types";
 import { packStatusTone } from "@/components/packs/helpers";
+import { PLANS } from "@/lib/plans";
 import { LocaleSwitcher } from "@/components/shell/LocaleSwitcher";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardTitle } from "@/components/ui/Card";
@@ -68,7 +69,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
               } />
               <Row label="Prix" value={
                 (entitlements.data.effectivePlanCode ?? entitlements.data.planCode) === "GRATUIT" ? `0 ${entitlements.data.currency} / mois` :
-                Number(entitlements.data.pricePerDossier) > 0 ? `${Number(entitlements.data.pricePerDossier).toLocaleString("fr-FR")} ${entitlements.data.currency} / dossier / mois` : "Gratuit"
+                Number(entitlements.data.pricePerDossier) > 0 ? `${Number(entitlements.data.pricePerDossier).toLocaleString("fr-FR")} ${entitlements.data.currency}${PLANS.find((p) => p.code === (entitlements.data.effectivePlanCode ?? entitlements.data.planCode))?.flat ? " / mois" : " / dossier / mois"}` : "Gratuit"
               } />
               <Row label="Utilisateurs" value={`${entitlements.data.usage.users} / ${entitlements.data.features.maxUsers ?? "∞"}`} />
               <Row label="Dossiers" value={`${entitlements.data.usage.dossiers} / ${entitlements.data.features.maxDossiers ?? "∞"}`} />

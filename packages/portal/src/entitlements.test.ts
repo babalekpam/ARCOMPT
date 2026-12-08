@@ -56,6 +56,10 @@ run("offre Gratuit : catalogue et résolution", () => {
     expect(Number(byCode.get("ESSENTIEL")!.price)).toBe(9900);
     expect(Number(byCode.get("PRO")!.price)).toBe(24900);
     expect(Number(byCode.get("CABINET")!.price)).toBe(75000);
+    // Décision du 2026-12-07 (migration 0042) : le forfait Cabinet inclut
+    // 10 dossiers, plus l'illimité (faille : un forfait pour des milliers
+    // de dossiers). Les dossiers supplémentaires seront une option.
+    expect(byCode.get("CABINET")!.features).toMatchObject({ maxDossiers: 10 });
     for (const code of ["TRIAL", "ESSENTIEL", "PRO", "CABINET"]) {
       expect(byCode.get(code)!.features).toMatchObject({ invoicing: true, aiCapture: true });
     }
