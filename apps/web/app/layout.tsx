@@ -59,10 +59,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           appearance={{
             theme: shadcn,
             options: {
-              logoImageUrl: "/brand/arcompt-mark-128.png",
+              logoImageUrl: "/brand/arcompt-mark.svg",
             },
             variables: {
-              colorPrimary: "#0E9F6E",
+              colorPrimary: "#0D837D",
               colorForeground: "#0f172a",
               colorMutedForeground: "#64748b",
               colorBackground: "#ffffff",
@@ -76,8 +76,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               card: "shadow-none border border-slate-200",
               cardBox: "bg-white rounded-2xl",
               logoImage: "h-12 w-12 object-contain",
-              formButtonPrimary: "bg-[#0E9F6E] hover:bg-sky-800",
-              footerActionLink: "text-sky-700 hover:text-sky-900",
+              formButtonPrimary: "bg-[#0D837D] hover:bg-[#0A6B66]",
+              footerActionLink: "text-[#0A6B66] hover:text-[#04595A]",
             },
           }}
         >
