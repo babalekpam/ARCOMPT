@@ -16,6 +16,7 @@ import {
   type ProposalLine,
   type ReviewQueueFilter,
 } from "@arcompt/documents";
+import { CapturePurchaseBridge } from "@arcompt/invoicing";
 import { requireRole } from "../auth.js";
 import type { AppDeps } from "../app.js";
 import { entitlementsForAuth, upgradeRequiredBody } from "../entitlements.js";
@@ -64,7 +65,14 @@ export function documentsRoutes(deps: AppDeps) {
     return next();
   });
 
-  const service = (c: Context): DocumentsService => createDocumentsServiceFromEnv(deps.db!, c.get("auth"));
+  const service = (c: Context): DocumentsService => {
+    const auth = c.get("auth");
+    // Pont capture → achats : la validation d'une facture fournisseur
+    // capturée crée son document d'achat, pour que le règlement puisse
+    // lui être affecté.
+    const purchaseBridge = new CapturePurchaseBridge({ tenantId: auth.tenantId, userId: auth.userId });
+    return createDocumentsServiceFromEnv(deps.db!, auth, process.env, { purchaseBridge });
+  };
 
   /**
    * Droit fonctionnel : la lecture automatique des pièces (extraction et

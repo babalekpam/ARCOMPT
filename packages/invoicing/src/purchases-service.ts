@@ -56,6 +56,18 @@ export class PurchasesService extends BaseService {
     this.validateInput(input);
     const currency = input.currency ?? this.deps.currency;
     return this.tx(async (tx) => {
+      // Même fournisseur + même référence de facture = la même dette saisie
+      // deux fois (à la main, ou à la main après une capture validée) : refus
+      // explicite plutôt qu'un second document qui fausserait les soldes.
+      if (input.kind === "SUPPLIER_INVOICE" && input.reference) {
+        const [dup] = await tx`
+          SELECT id, number FROM purchase_document
+           WHERE tenant_id = ${this.tenantId} AND partner_id = ${input.partnerId} AND kind = 'SUPPLIER_INVOICE'
+             AND reference = ${input.reference} AND status <> 'CANCELLED' LIMIT 1`;
+        if (dup) {
+          throw new InvoicingError("DUPLICATE", `La facture fournisseur ${input.reference} est déjà enregistrée pour ce tiers${dup.number ? ` (${dup.number as string})` : " (brouillon)"} : enregistrement refusé pour éviter un doublon.`, { existingId: dup.id as string });
+        }
+      }
       const partner = await this.loadPartner(tx, input.partnerId);
       if (!PARTNER_TYPES[input.kind].includes(partner.type)) {
         throw new InvoicingError("PARTNER_MISMATCH", `Un document ${input.kind} exige un tiers ${PARTNER_TYPES[input.kind].join(" ou ")} (reçu ${partner.type})`);
