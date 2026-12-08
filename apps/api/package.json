@@ -32,11 +32,11 @@
     "@arcompt/treasury": "workspace:*",
     "@arcompt/whatsapp": "workspace:*",
     "@clerk/backend": "^3.20.1",
-    "@hono/node-server": "^1.13.7",
+    "@hono/node-server": "^1.19.19",
     "@opentelemetry/auto-instrumentations-node": "^0.80.0",
     "@opentelemetry/sdk-node": "^0.222.0",
     "@sentry/node": "^10.75.2",
-    "hono": "^4.6.14",
+    "hono": "^4.13.24",
     "jose": "^5.9.6",
     "postgres": "^3.4.5",
     "zod": "^3.24.1"
